@@ -23,7 +23,7 @@ BASE = ROOT / "config/verification/rawat2016/modal_linear"
 OUT = ROOT / "rawat_zhong_audit"
 THEORIES = ("KL", "FSDT", "REDDY", "CUF_TE1", "CUF_TE2", "CUF_TE3", "CUF_TE4")
 COUNTS = dict(zip(THEORIES, (3, 5, 5, 6, 9, 12, 15)))
-GRIDS = (13, 17, 21, 33, 49)
+GRIDS = (13, 17, 21, 25, 33, 41, 49, 57, 59, 65, 69, 79, 81, 89)
 N_MODES = 10
 
 def write(path, data):
@@ -97,26 +97,42 @@ def solve(theory, nx, ns, method, rank=None):
             raise ValueError("INCOMPLETE_OR_INVALID_SPECTRUM")
         wave = harmonic_numbers(q)
         radial = 2 if theory in THEORIES[:3] else 2*(int(theory[-1])+1)
+        # Persist the actual retained eigenfields even if a particular n is absent.
+        np.savez_compressed(OUT / (label + "_fields.npz"), mechanical_modes=q,
+                            frequencies_hz=f, circumferential_wavenumbers=np.asarray(wave,int))
         sectors = []
         for n in (2, 3, 4, 5):
             indices = [i for i, k in enumerate(wave) if k == n]
             i = min(indices, key=lambda i: f[i]) if indices else None
             family = [r for r in (result.get("harmonic_family_scan") or [])
                       if int(r["n"]) == n and int(r["axial_mode_index"]) == 1]
-            if method == "FDM" and len(family) != 1:
-                raise ValueError(f"FDM_SECTOR_MISSING_OR_AMBIGUOUS_N_{n}")
+            if len(family) > 1:
+                raise ValueError(f"FDM_SECTOR_AMBIGUOUS_N_{n}")
             value = float(family[0]["frequency_hz"]) if family else (float(f[i]) if i is not None else None)
+            # A global mode can be absent, or differ from the first sector branch.
+            # Never attach the axial signature of a different mode to that branch.
+            signature=None
+            if i is not None and value is not None and np.isclose(f[i],value,rtol=1.e-7,atol=1.e-8):
+                try:
+                    signature=axial_harmonic_signature(q[i,radial],n)
+                except ValueError:
+                    pass
             sectors.append({"n": n, "frequency_hz": value,
-                            "source": "FDM_FULL_SECTOR" if family else "MVI_INDEPENDENT_GLOBAL_SPECTRUM",
-                            "radial_axial_signature": axial_harmonic_signature(q[i,radial],n) if i is not None else None,
+                            "source": "FDM_FULL_SECTOR" if family else
+                            (method+"_RETAINED_GLOBAL_CANDIDATE" if i is not None else "NOT_RETURNED"),
+                            "radial_axial_signature":signature,
                             "axial_m1_verified": False})
-        np.savez_compressed(OUT / (label + "_fields.npz"), mechanical_modes=q,
-                            frequencies_hz=f, circumferential_wavenumbers=np.asarray(wave,int))
         row.update(status="COMPUTED", constitutive_law=result["constitutive_law"],
                    shell_formulation=result["shell_formulation"],
                    branch=result["modal_solver_branch"], frequencies_hz=f.tolist(), harmonics=wave,
                    sectors=sectors, mvi_sweeps=result.get("mvi_sweeps"),
+                   harmonic_family_scan=result.get("harmonic_family_scan"),
+                   global_spectrum_completeness_verified=result.get("global_spectrum_completeness_verified",False),
+                   modal_eigensolver=result.get("modal_eigensolver"),
+                   mode_discovery_indices=result.get("mode_discovery_indices"),
                    cutoff_rotational_pair_incomplete=result.get("cutoff_rotational_pair_incomplete"))
+        # Preserve every solved family; a missing branch stays explicitly missing.
+        row["requested_harmonics_returned"]=all(item["frequency_hz"] is not None for item in sectors)
         return row, f, q, case
     except Exception as exc:
         row["error"] = repr(exc)
