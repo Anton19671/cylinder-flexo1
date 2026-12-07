@@ -98,6 +98,44 @@ class DirectModalAssembly:
                 if np.any(lk != 0.) or np.any(lm != 0.):
                     self.terms.append((dx1,dx2,ds1,ds2,lk,lm))
 
+    def project_mass(self, factors):
+        """Direct mass-only contraction for the SAME admissible seed basis.
+
+        CUF uses its constant thickness inertia. KL and director models
+        retain all nonzero derivative-inertia couplings. No stiffness or
+        full-grid mass columns need be formed in this operation.
+        """
+        if factors.shape != self.shape:
+            raise ValueError("COMPACT_WRONG_GRID")
+        c = factors.components
+        if not len(c):
+            return np.empty((0,0))
+        terms = [(a,b,d,e,lm) for a,b,d,e,_,lm in self.terms
+                 if np.any(lm != 0.)]
+        ax,ix=np.unique(factors.axial,axis=0,return_inverse=True)
+        an,is_=np.unique(factors.angular,axis=0,return_inverse=True)
+        gx={key:(ax@self.gx[key])@ax.T
+            for key in {(a,b) for a,b,_,_,_ in terms}}
+        gs={key:(an@self.gs[key])@an.T
+            for key in {(d,e) for _,_,d,e,_ in terms}}
+        m=np.zeros((len(c),len(c)))
+        groups=[np.flatnonzero(c==j) for j in range(self.shape[0])]
+        for i,ii in enumerate(groups):
+            if not len(ii): continue
+            for j,jj in enumerate(groups):
+                if not len(jj): continue
+                active=[(a,b,d,e,lm[i,j]) for a,b,d,e,lm in terms
+                        if lm[i,j]!=0.]
+                if not active: continue
+                mb=np.zeros((len(ii),len(jj)))
+                xi=np.ix_(ix[ii],ix[jj]); si=np.ix_(is_[ii],is_[jj])
+                for a,b,d,e,mc in active:
+                    mb+=mc*(gx[a,b][xi]*gs[d,e][si])
+                m[np.ix_(ii,jj)]=mb
+        if not np.isfinite(m).all():
+            raise ValueError("COMPACT_NONFINITE_SEED_MASS")
+        return m
+
     def project(self, factors):
         """Exact tensor contractions; dense reduced K/M only, no dense B."""
         if factors.shape != self.shape:

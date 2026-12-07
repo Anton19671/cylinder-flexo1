@@ -93,11 +93,34 @@ class ExperimentalCompactMVI(mvi._SeparatedModalProblem):
             self.stats["compact_projection_s"]+=perf_counter()-t
 
 
-def run(theory,n,method,rank=None,direct=False):
+class ExperimentalSeedMassMVI(ExperimentalCompactMVI):
+    """Second experiment: replace only the columnwise seed mass assembly."""
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        self.stats.update(seed_mass_direct_calls=0,
+                          seed_mass_reference_calls=0,
+                          seed_mass_s=0.)
+
+    def seed_projected_mass(self,bm):
+        t=perf_counter()
+        try:
+            if bm is self._compact_basis and self._compact is not None:
+                self.stats["seed_mass_direct_calls"]+=1
+                return self._direct.project_mass(self._compact)
+            self.stats["seed_mass_reference_calls"]+=1
+            return super().seed_projected_mass(bm)
+        finally:
+            self.stats["seed_mass_s"]+=perf_counter()-t
+
+
+def run(theory,n,method,rank=None,direct=False,seed_mass=False):
+    if seed_mass and (not direct or method!="MVI"):
+        raise ValueError("Seed-mass experiment requires compact MVI")
     case,_,_=make_case(theory,n,n,method,rank)
     created=[]
     def factory(*args,**kwargs):
-        op=ExperimentalCompactMVI(*args,**kwargs)
+        cls=ExperimentalSeedMassMVI if seed_mass else ExperimentalCompactMVI
+        op=cls(*args,**kwargs)
         created.append(op)
         return op
     start=perf_counter()
@@ -118,6 +141,8 @@ def run(theory,n,method,rank=None,direct=False):
         assert result["harmonic_sector_restriction"] is False
     if direct:
         assert len(created)==1 and created[0].stats["compact_projections"]>0
+        if seed_mass:
+            assert created[0].stats["seed_mass_direct_calls"]>0
     return dict(seconds=elapsed,frequencies=f.tolist(),
                 harmonics=harmonic_numbers(q),
                 sweeps=result.get("mvi_sweeps"),

@@ -850,6 +850,17 @@ class _SeparatedModalProblem:
         p = None if not self.ne else represented[self.nm:].copy()
         return q, p
 
+    def seed_projected_mass(self, bm):
+        """Reference projected mass for an admissible initial X space.
+
+        The original columnwise physical mass action remains the default.
+        Experimental assembly can override only this matrix construction.
+        The seed, mass-metric QR, random draw and acceptance are unchanged.
+        """
+        mass_columns = np.column_stack(
+            [self.mass(bm[:, j]) for j in range(bm.shape[1])])
+        return bm.T @ mass_columns
+
     def admissible_start(self, mode, previous, *, harmonic_seed=None,
                              harmonic_phase="cos", component_phase="uniform"):
         """Construct a nonzero, homogeneous-BC-admissible fixed-rank seed.
@@ -908,9 +919,7 @@ class _SeparatedModalProblem:
             # A preceding mode in another Fourier sector leaves a nonzero
             # roundoff row here. Normalizing that row in the QR nullspace
             # would remove arbitrary axial seed directions.
-            mass_columns = np.column_stack(
-                [self.mass(bm[:, j]) for j in range(bm.shape[1])])
-            projected_mass = bm.T @ mass_columns
+            projected_mass = self.seed_projected_mass(bm)
             projected_mass = 0.5 * (projected_mass + projected_mass.T)
             mass_factor = cholesky(projected_mass, lower=True,
                                    check_finite=True)
