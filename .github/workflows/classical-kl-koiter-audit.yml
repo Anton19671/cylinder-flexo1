@@ -2,6 +2,7 @@ name: Classical KL Koiter theory and Rawat audit
 on:
   push:
     branches:
+      - main
       - audit/classical-kl-koiter-20261207
 permissions:
   contents: read
@@ -30,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        grid: [13,33,49,59,69,81]
+        grid: [13,17,21,33,49,59,69,79,81,89]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -52,7 +53,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        grid: [13,59,69]
+        grid: [13,59,69,79,89]
         rank: [1,2,3,4,5,6,7,8]
     steps:
       - uses: actions/checkout@v4

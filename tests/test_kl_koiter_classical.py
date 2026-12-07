@@ -84,7 +84,7 @@ def test_mass_and_shared_modal_operators():
     zero=np.zeros_like(q)
     result=f.evaluate(q)
     np.testing.assert_allclose(result.total_enthalpy_j,result.energy_parts_j["classical"],rtol=1.e-13)
-    problem=SimpleNamespace(spec=None)
+    problem=SimpleNamespace(spec=None,kind="STATIC")
     tangent=_LocalMechanicalTangent(problem,f,2.e-6)
     np.testing.assert_allclose(tangent.action(q),result.mechanical_residual.ravel(),rtol=1.e-12,atol=1.e-8)
     from cylinder_surface_linear_algebra import apply_axial,apply_periodic
