@@ -1,0 +1,50 @@
+name: Zhong focused longitudinal convergence fixed Ns17
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/zhong-focused-longitudinal-convergence.yml'
+permissions:
+  contents: read
+env:
+  PYTHONPATH: '.:ci'
+  OPENBLAS_NUM_THREADS: '1'
+  OMP_NUM_THREADS: '1'
+  MKL_NUM_THREADS: '1'
+  PYTHONUNBUFFERED: '1'
+  MPLBACKEND: Agg
+jobs:
+  longitudinal:
+    name: ${{ matrix.theory }} Nx${{ matrix.nx }} Ns17
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {theory: CUF_TE1, nx: 13}
+          - {theory: CUF_TE4, nx: 13}
+          - {theory: CUF_TE1, nx: 21}
+          - {theory: CUF_TE4, nx: 21}
+          - {theory: CUF_TE1, nx: 49}
+          - {theory: CUF_TE4, nx: 49}
+          - {theory: CUF_TE1, nx: 59}
+          - {theory: CUF_TE4, nx: 59}
+          - {theory: CUF_TE1, nx: 65}
+          - {theory: CUF_TE1, nx: 81}
+          - {theory: CUF_TE1, nx: 89}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - run: python ci/zhong_focused_longitudinal.py ${{ matrix.theory }} ${{ matrix.nx }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zhong-longitudinal-${{ matrix.theory }}-${{ matrix.nx }}x17
+          path: rawat_zhong_audit/
+          if-no-files-found: warn
