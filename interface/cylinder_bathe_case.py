@@ -262,7 +262,9 @@ def run_bathe_case(case,case_path,*,prepared=None,max_new_steps=None):
         name=("REFERENCE_DYNAMIC_HISTORY.csv" if summary["converged"] else
               "REFERENCE_DYNAMIC_ACCEPTED_PARTIAL_HISTORY.csv")
         with (out/name).open("w",newline="",encoding="utf-8") as fp:
-            writer=csv.DictWriter(fp,fieldnames=list(all_history[0]))
+            # Old accepted checkpoints may predate the timing columns.
+            columns=list(dict.fromkeys(key for entry in all_history for key in entry))
+            writer=csv.DictWriter(fp,fieldnames=columns)
             writer.writeheader();writer.writerows(all_history)
     if max_new_steps is not None:
         print("BATHE_ACCEPTED_CHECKPOINT",summary["accepted_steps"],

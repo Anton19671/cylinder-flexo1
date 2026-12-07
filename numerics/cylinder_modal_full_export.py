@@ -98,9 +98,11 @@ def _plot_shape(destination, x, theta, radius, displacement, mode_no, freq):
     ax.set_box_aspect(np.maximum(box, 1.e-9))
     figure.tight_layout()
     figure.savefig(destination, dpi=150)
+    figure.savefig(Path(destination).with_suffix(".svg"))
 
 
-def _plot_map(destination, x, theta, data, heading, *, nodal=False):
+def _plot_map(destination, x, theta, data, heading, *, nodal=False,
+              colorbar_label="Mass-normalized modal displacement shape"):
     from matplotlib.figure import Figure
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     figure = Figure(figsize=(9, 5))
@@ -109,13 +111,14 @@ def _plot_map(destination, x, theta, data, heading, *, nodal=False):
     t = np.r_[theta, theta[0] + 2.*np.pi]
     plane = np.concatenate((data, data[:, :1]), axis=1).T
     image = ax.pcolormesh(x, t, plane, shading="auto")
-    figure.colorbar(image, ax=ax, label="Mass-normalized modal shape")
+    figure.colorbar(image, ax=ax, label=colorbar_label)
     if nodal and float(np.min(plane)) < 0. < float(np.max(plane)):
         ax.contour(x, t, plane, levels=(0.,), colors="k", linewidths=1.5)
     ax.set(xlabel="x [m]", ylabel="theta [rad]", title=heading,
            ylim=(0, 2.*np.pi))
     figure.tight_layout()
     figure.savefig(destination, dpi=150)
+    figure.savefig(Path(destination).with_suffix(".svg"))
 
 
 def _plot_sections(destination, x, theta, displacement, title, *, along):
@@ -140,6 +143,7 @@ def _plot_sections(destination, x, theta, displacement, title, *, along):
     ax.legend(loc="best")
     figure.tight_layout()
     figure.savefig(destination, dpi=150)
+    figure.savefig(Path(destination).with_suffix(".svg"))
 
 
 def _physical_mode_data(prepared, density, fields, electric, frequency, case, diagnostics):
@@ -312,7 +316,10 @@ def _make_plots(dest, x, theta, radius, frequencies, diagnostics, physical):
                                  ("EXX",mode["strain6"][iz,:,:,0]),
                                  ("SXX",mode["stress6_pa"][iz,:,:,0])):
                 _plot_map(folder/f"06_{surface}_{name}.png",x,theta,source,
-                          f"Mode {i}; {name}, {surface} (linearized)")
+                          f"Mode {i}; {name}, {surface} (normalized modal field)",
+                          colorbar_label={"ENERGY":"Quadratic enthalpy shape [J/m3]",
+                                          "EXX":"Normalized strain shape",
+                                          "SXX":"Normalized stress shape [Pa]"}[name])
     return plots
 
 
@@ -342,8 +349,10 @@ def export_modal_full(root, destination, summary, frequencies, fields, electrica
     from cylinder_modal_student_export import export_modal_student_data
     names.extend(export_modal_student_data(root,summary,x,s,frequencies,modes,physical,
                                            destination=excel))
-    # Images remain optional presentation artifacts. Data books are authoritative.
-    return {"workbooks": names, "plots": None, "modes": len(rows)}
+    # FULL includes actual saved-mode plots in both presentation formats.
+    plots=_make_plots(root / "IMAGES" / "FULL",x,theta,R,frequencies,
+                      diagnostics,physical)
+    return {"workbooks": names, "plots": str(plots), "modes": len(rows)}
 
 
 __all__ = ("export_modal_full","CHARACTERISTICS_XLSX","FIELDS_XLSX","PLOTS_DIR")

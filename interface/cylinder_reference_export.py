@@ -81,6 +81,10 @@ def _modal(root, summary, dest, mode):
             fields.shape[0] != len(frequency) or
             fields.shape[2:] != (len(x), len(s))):
         raise ValueError("Saved MODAL frequency/mode arrays have incompatible shapes")
+    if "frequencies_hz" in summary and not np.array_equal(
+            np.asarray(summary["frequencies_hz"], dtype=float),frequency):
+        raise ValueError("Saved modal summary and archive frequencies disagree")
+    summary.setdefault("frequencies_hz",frequency.tolist())
     _write_csv(dest / "FREQUENCIES.csv",
                ("mode", "frequency_hz", "omega_rad_s", "omega_squared_rad2_s2"),
                ((i+1, frequency[i], omega[i], eigen[i]) for i in range(len(frequency))))

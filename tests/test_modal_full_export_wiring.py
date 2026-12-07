@@ -60,6 +60,11 @@ def test_saved_modal_full_export_creates_tables_and_figures(tmp_path, monkeypatc
     assert report["export_payload_wall_s"] >= 0
     assert (tmp_path/"DATA"/"FILES.json").is_file()
     assert not list(target.rglob("*.png"))
+    images=tmp_path/"IMAGES"/"FULL"
+    pngs=list(images.rglob("*.png"))
+    assert pngs and all(f.with_suffix(".svg").is_file() for f in pngs)
+    assert (tmp_path/"REFERENCE_MODAL_MODES.npz").is_file()
+    assert report["frequencies_hz"]==frequencies.tolist()
 
 
 def test_export_missing_modal_npz_fails_explicitly(tmp_path):

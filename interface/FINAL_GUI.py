@@ -1244,7 +1244,7 @@ class SolverGUI(tk.Tk):
             if out is None or not (out/"FINAL_RUN_SUMMARY.json").is_file():
                 raise ValueError("Сначала завершите вариационный расчёт: FINAL_RUN_SUMMARY.json не найден.")
             mode=str(mode).upper()
-            if mode not in ("FAST","STANDARD","FULL","QUICK"):
+            if mode not in ("FAST","STANDARD","FULL","BENCHMARK","QUICK"):
                 raise ValueError("Неверный режим экспорта: "+mode)
             if getattr(self,"_reference_export_proc",None) is not None and self._reference_export_proc.poll() is None:
                 raise ValueError("Экспорт уже выполняется")
@@ -3665,6 +3665,7 @@ class FinalSolverGUI(EnhancedSolverGUI):
         self.result_group_combo.bind("<<ComboboxSelected>>",lambda e:self._filter_result_pngs())
         # Direct numeric viewer: selected load step / field / thickness level.
         bar2=ttk.Frame(self.result_viewer); bar2.grid(row=2,column=0,sticky="ew",pady=(2,5))
+        ttk.Button(bar2,text="BENCHMARK",command=lambda:self._run_reference_export("BENCHMARK")).pack(side="left",padx=(0,8))
         ttk.Label(bar2,text="Шаг").pack(side="left")
         self.result_step_combo=ttk.Combobox(bar2,textvariable=self._v("result_step",""),state="readonly",width=9)
         self.result_step_combo.pack(side="left",padx=(4,8)); self.result_step_combo.bind("<<ComboboxSelected>>",lambda e:self._result_step_changed())

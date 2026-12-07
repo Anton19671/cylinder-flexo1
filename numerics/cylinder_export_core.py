@@ -6,7 +6,6 @@ export duration. Legacy result paths remain authoritative for GUI/restarts.
 from __future__ import annotations
 
 import json
-import math
 import os
 from pathlib import Path
 import subprocess
@@ -179,6 +178,11 @@ def index_saved_artifacts(root):
                path.suffix.lower() in (".json", ".jsonl", ".csv", ".txt")
                and upper != "REFERENCE_CASE.JSON")):
             groups["LOGS"].append(item)
+    # New logs are written in LOGS directly, while legacy files remain in place.
+    for path in sorted((root / "LOGS").iterdir()):
+        if path.is_file() and path.name != "FILES.json" and path.suffix != ".tmp":
+            groups["LOGS"].append({"path":path.relative_to(root).as_posix(),
+                                   "bytes":path.stat().st_size,"storage":"structured"})
     for folder, entries in groups.items():
         atomic_json(root / folder / "FILES.json",
                     {"path_base": "run_root", "files": entries})
