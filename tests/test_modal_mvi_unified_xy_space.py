@@ -8,7 +8,8 @@ from cylinder_modal_reference import _check_unrestricted_modal_mvi_bounds
 
 @pytest.mark.parametrize("nx,ns,rank,allowed", [
     (13,21,1,True), (13,21,3,True), (13,21,4,True),
-    (13,21,8,False), (21,63,1,True), (21,63,2,False),
+    (13,21,8,True), (21,63,1,True), (21,63,2,True),
+    (69,69,4,False), (129,129,8,False),
 ])
 def test_cuf_te4_unrestricted_direction_limit(nx,ns,rank,allowed):
     if allowed:

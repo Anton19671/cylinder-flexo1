@@ -1,0 +1,67 @@
+name: Expanded MVI grid resource gate and KL Rawat
+on:
+  push:
+    branches:
+      - audit/mvi-modal-expanded-grid-20261207
+permissions:
+  contents: read
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  PYTHONPATH: .
+  MPLBACKEND: Agg
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.txt
+      - run: python -c 'from cylinder_paths import activate; activate(); import pytest; raise SystemExit(pytest.main(["-q","tests/test_modal_mvi_expanded_resources.py","tests/test_modal_mvi_21x63_bounds.py","tests/test_modal_mvi_unified_xy_space.py","tests/test_modal_mvi_kl_coupled_axial_traces.py","tests/test_modal_mvi_mass_factor_reuse.py","tests/test_modal_harmonic_catalog.py","tests/test_native_direct_strong_model.py"]))'
+  fdm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        grid: [59,69,81]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.txt
+      - run: python ci/kl_modal_expanded_audit.py ${{ matrix.grid }} 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kl-fdm-${{ matrix.grid }}
+          path: rawat_zhong_audit/
+          if-no-files-found: warn
+  mvi:
+    needs: contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        grid: [59,69]
+        rank: [1,2,3,4,5,6,7,8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.txt
+      - run: python ci/kl_modal_expanded_audit.py ${{ matrix.grid }} ${{ matrix.rank }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kl-mvi-${{ matrix.grid }}-rank${{ matrix.rank }}
+          path: rawat_zhong_audit/
+          if-no-files-found: warn

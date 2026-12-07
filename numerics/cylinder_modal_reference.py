@@ -30,27 +30,9 @@ THEORIES = ("KL", "FSDT", "REDDY", "CUF_TE1", "CUF_TE2", "CUF_TE3", "CUF_TE4")
 
 
 def _check_unrestricted_modal_mvi_bounds(nx, ns, n_components, rank):
-    """Reject unsupported full Y/X grids before allocating reference fields.
-
-    These are the existing dense CASE and projected-basis limits; never
-    silently replace the classical unrestricted MVI by Fourier sectors.
-    """
-    if any(type(value) is not int or value < 1
-           for value in (nx, ns, n_components, rank)):
-        raise ValueError("MODAL_MVI_INVALID_GRID_OR_RANK")
-    if nx * ns > 21 * 63 or n_components * nx * ns > 15 * 21 * 63:
-        raise ValueError(
-            "MODAL_MVI_UNRESTRICTED_GRID_LIMIT: "
-            f"{nx}x{ns} with {n_components} components exceeds the "
-            "current bounded unrestricted MVI limit (21x63 MACRO grid). "
-            "No Fourier fallback.")
-    from cylinder_modal_mvi import MAX_PROJECTED_DIRECTIONS
-    directions = n_components * rank * max(nx, ns)
-    if directions > MAX_PROJECTED_DIRECTIONS:
-        raise ValueError(
-            "MODAL_MVI_UNRESTRICTED_DIRECTION_LIMIT: "
-            f"at least {directions} directions exceed "
-            f"{MAX_PROJECTED_DIRECTIONS}. No Fourier fallback.")
+    """Use the same resource guard as the actual separated solver."""
+    from cylinder_modal_large_harmonic import require_modal_mvi_resources
+    return require_modal_mvi_resources(nx, ns, n_components, rank)
 
 
 def _effective_modal_case(case):
@@ -262,14 +244,9 @@ def prepare_modal_case(case, *, base_dir=None):
     if mechanical_basis.shape[1] < requested:
         raise ValueError("modal.n_modes exceeds unconstrained mechanical DOFs")
     if prepared.method == "MVI":
-        from cylinder_modal_mvi import MAX_PROJECTED_DIRECTIONS
         rank = prepared.mvi_settings.rank
         component_count = q.shape[0] + (0 if p is None else p.shape[0])
-        direction_count = component_count * rank * max(q.shape[1:])
-        if direction_count > MAX_PROJECTED_DIRECTIONS:
-            raise ValueError("MODAL MVI projected direction limit exceeded")
-        if rank > min(q.shape[1:]):
-            raise ValueError("MODAL MVI rank exceeds grid dimensions")
+        _check_unrestricted_modal_mvi_bounds(q.shape[1], q.shape[2], component_count, rank)
     return {"theory": f.theory, "method": prepared.method,
             **({"rank": prepared.mvi_settings.rank} if prepared.method == "MVI" else {}),
             "calculation_kind": "MODAL", "density_kg_m3": density,

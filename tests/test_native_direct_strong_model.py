@@ -160,7 +160,8 @@ from cylinder_direct_strong_fdm import DirectStrongGrid
 from cylinder_direct_strong_newton import StrongNewtonSettings
 from cylinder_cuf_parallel_ends import CUFParallelEndProblem
 from flexo_gradient_g3d import G3DMaterial
-model=DirectStrongShell("CUF_TE1",G3DMaterial(90.,.24,.06,.004,-.002,.8),
+raw_material=G3DMaterial(90.,.24,.06,.004,-.002,.8)
+model=DirectStrongShell("CUF_TE1",raw_material,
     grid=DirectStrongGrid(7,4,1.2,2.),thickness_m=.3,n_gauss=2)
 problem=CUFParallelEndProblem(model,axial_orders=(2,)*6,potential_order=1)
 q=np.zeros(model.shape);p=np.zeros((2,7,4))
@@ -169,8 +170,14 @@ answer=problem.solve(q,p,mechanical_state_scale=1.,mechanical_equation_scale=1.,
     settings=StrongNewtonSettings(max_dofs=225))
 assert answer.converged and answer.iterations==0
 model.balance(q,p,velocity=q,acceleration=q,density_kg_m3=3.,eta_s=.02)
+try:
+    DirectStrongShell("KL",model.material,grid=model.grid,thickness_m=.3,n_gauss=2)
+except ValueError as exc:
+    assert "SHELL_CONSTITUTIVE_THEORY_MISMATCH" in str(exc)
+else:
+    raise AssertionError("foreign shell material was accepted")
 for theory in THEORIES:
-    native=DirectStrongShell(theory,model.material,grid=model.grid,
+    native=DirectStrongShell(theory,raw_material,grid=model.grid,
         thickness_m=.3,n_gauss=2)
     zero=np.zeros(native.shape)
     native.balance(zero,p,velocity=zero,acceleration=zero,

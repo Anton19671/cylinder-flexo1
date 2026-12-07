@@ -27,7 +27,8 @@ from cylinder_modal_harmonic_spectrum import (
     _solve_modal_mvi_harmonic_spectrum,
 )
 
-MAX_PROJECTED_DIRECTIONS = 1600
+from cylinder_modal_large_harmonic import (
+    MAX_PROJECTED_DIRECTIONS, require_modal_mvi_resources)
 MAX_PROJECTED_CACHE_BYTES = 64 * 1024 * 1024
 
 
@@ -217,9 +218,10 @@ def _mass_project_previous_mode(bm, z, mz, previous_field, mass_action, *, mass_
     a numerical threshold on Euclidean shape difference as a physics rule.
     """
     old = np.asarray(previous_field, float).ravel()
-    trial = bm @ z
-    if (old.ndim != 1 or trial.ndim != 2
-            or old.size != trial.shape[0] or not np.isfinite(old).all()):
+    bm, z = np.asarray(bm, float), np.asarray(z, float)
+    if (old.ndim != 1 or bm.ndim != 2 or z.ndim != 2
+            or bm.shape[1] != z.shape[0] or old.size != bm.shape[0]
+            or not np.isfinite(old).all()):
         raise ValueError("MODAL MVI invalid previous-shape mass projection")
     physical_mass = np.asarray(mass_action(old), float).ravel()
     if physical_mass.shape != old.shape or not np.isfinite(physical_mass).all():
@@ -227,7 +229,8 @@ def _mass_project_previous_mode(bm, z, mz, previous_field, mass_action, *, mass_
     original_mass = float(old @ physical_mass)
     if not np.isfinite(original_mass) or original_mass <= 0.:
         raise ValueError("MODAL MVI: nonpositive previous modal mass")
-    rhs = trial.T @ physical_mass
+    # (B Z)^T M q = Z^T (B^T M q): no full-size B Z temporary.
+    rhs = z.T @ (bm.T @ physical_mass)
     # The calling halfstep has already verified/factorized the identical
     # projected mass matrix. Reuse that Cholesky factor, never factorize the
     # same matrix twice; retain the original independent path for callers
@@ -312,12 +315,11 @@ class _SeparatedModalProblem:
         self.rank = rank
         if not 1 <= rank <= 8 or rank > min(self.nx, self.ns):
             raise ValueError("MODAL MVI rank must be 1..8 and <= min(nx, ns)")
-        self.large_harmonic=bool(self.nx*self.ns>256 and not self.ne
-                                 and self.nx<=21 and self.ns<=63)
-        count=self.n_components*rank*max(self.nx,self.ns)
-        if count > MAX_PROJECTED_DIRECTIONS:
-            raise ValueError("MODAL MVI small-grid limit: projected X/Y family has "
-                             f"{count} directions, maximum {MAX_PROJECTED_DIRECTIONS}")
+        self.resource_estimate = require_modal_mvi_resources(
+            self.nx, self.ns, self.n_components, rank)
+        self.large_harmonic = self.nx*self.ns > 256
+        if self.large_harmonic and self.ne:
+            raise ValueError("MODAL_MVI_LARGE_GRID_REQUIRES_MECHANICAL_ONLY")
         self.axial_trace_bases = None
         if self.large_harmonic:
             from cylinder_modal_large_harmonic import mechanical_fixed_trace_mask

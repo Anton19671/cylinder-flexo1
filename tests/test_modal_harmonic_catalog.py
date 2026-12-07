@@ -91,13 +91,15 @@ def test_standard_modal_run_writes_coverage_and_does_not_invent_frequencies(tmp_
               "mechanical_modes": q, "electrical_modes": None,
               "n_mechanical_free_dofs": 100,
               "n_electric_free_dofs": 0,
-              "modal_solver_branch": "MKR_FULL_SPACE"}
+              "modal_solver_branch": "MKR_FULL_SPACE",
+              "constitutive_law": "FULL_3D"}
     monkeypatch.setattr(ref, "_effective_modal_case", lambda case: case)
     monkeypatch.setattr(ref, "prepare_modal_case", lambda *args, **kwargs: None)
     monkeypatch.setattr(ref, "solve_modal_case", lambda *args, **kwargs: result)
     casepath = tmp_path / "CASE.json"
     casepath.write_text("{}", encoding="utf-8")
     summary = run_modal_case(cfg,casepath)
+    assert summary["constitutive_law"] == "FULL_3D"
     assert summary["harmonic_catalog_scope"].startswith("RETAINED_MODES_")
     assert summary["harmonic_frequency_completeness_verified"] is False
     with (output / "HARMONIC_FAMILY_CATALOG.csv").open(encoding="utf-8-sig") as file:

@@ -175,17 +175,15 @@ def prepare_reference_case(case, *, base_dir=None, modal_harmonic_large=False):
     else:
         if large_harmonic:
             from cylinder_modal_large_harmonic import (
-                bounded_harmonic_modal_grid, MAX_MODAL_MVI_SURFACE_NODES,
+                require_modal_mvi_resources, MAX_MODAL_MVI_SURFACE_NODES,
                 MAX_MODAL_MVI_MECHANICAL_DOFS)
             n_components = (3 if theory == "KL" else
                             5 if theory in ("FSDT", "REDDY") else
                             3 * (int(theory[-1]) + 1)
                             if theory.startswith("CUF_TE") and theory[-1] in "1234"
                             else 0)
-            if not bounded_harmonic_modal_grid(nx, ns, n_components):
-                raise ValueError(
-                    "MODAL_MVI_FOURIER_GRID_LIMIT: nx <= 21, odd ns <= 63, "
-                    "and at most 19845 mechanical DOFs")
+            require_modal_mvi_resources(
+                nx, ns, n_components, _integer(case.get("rank"), "MVI rank", 1))
             max_nodes = MAX_MODAL_MVI_SURFACE_NODES
         else:
             max_nodes = 256

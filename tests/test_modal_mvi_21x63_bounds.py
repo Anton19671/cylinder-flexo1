@@ -38,8 +38,11 @@ def test_switch_mkr_to_mvi_21x63_preserves_grid_and_rank(rank):
 def test_boundaries_odd_grid_only():
     assert bounded_harmonic_modal_grid(21,63,15)
     assert not bounded_harmonic_modal_grid(21,64,15)
-    assert not bounded_harmonic_modal_grid(21,65,15)
-    assert not bounded_harmonic_modal_grid(22,63,15)
+    assert bounded_harmonic_modal_grid(21,65,15)
+    assert bounded_harmonic_modal_grid(22,63,15)
+    assert bounded_harmonic_modal_grid(129,129,15)
+    assert not bounded_harmonic_modal_grid(130,129,15)
+    assert not bounded_harmonic_modal_grid(129,131,15)
     assert not bounded_harmonic_modal_grid(21,63,16)
 
 
