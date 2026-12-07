@@ -84,7 +84,7 @@ def _coefficient_null(frozen_profiles, fixed_entries):
 
 
 def fixed_trace_xy_basis(x, y, axis, fixed_mask, scales,
-                         *, max_directions=1600):
+                         *, max_directions=1600, compact=False):
     """Build the exact frozen X/Y variational intersection with nodal traces.
 
     Each group is confined to one component and one coordinate node. Small
@@ -136,13 +136,20 @@ def fixed_trace_xy_basis(x, y, axis, fixed_mask, scales,
                 # Clear numerical roundoff only; no geometric projection.
                 vector[blocked] = 0.
                 directions.append((c, index, vector))
-    if not directions:
+    if not directions and not compact:
         return np.empty((fixed.size, 0))
     if len(directions) > max_directions:
         raise ValueError(
             "MODAL_MVI_PROJECTED_DIRECTION_LIMIT: "
             f"{len(directions)} directions exceed {max_directions}; "
             "the full separated space was not replaced by Fourier sectors")
+    if compact:
+        from cylinder_modal_compact_assembly import compact_columns
+        ex, es = np.eye(nx), np.eye(ns)
+        return compact_columns(
+            ncomp, nx, ns, scale,
+            ((c, ex[i], v) if axis == "X" else (c, v, es[i])
+             for c, i, v in directions))
     result = np.zeros((fixed.size, len(directions)), dtype=float)
     row_offset = np.arange(nx, dtype=int) * ns
     for j, (c, idx, vector) in enumerate(directions):

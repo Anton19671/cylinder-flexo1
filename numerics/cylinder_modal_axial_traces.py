@@ -168,11 +168,18 @@ def _axial_partner_frame(partner, basis):
 
 
 def _assemble_columns(nc, nx, ns, axial_bases, angular_bases,
-                      scales, *, max_directions):
+                      scales, *, max_directions, compact=False):
     count = sum(axial_bases[c].shape[1] * angular_bases[c].shape[1]
                 for c in range(nc))
     if count > max_directions:
         raise ValueError("MODAL_MVI_PROJECTED_DIRECTION_LIMIT")
+    if compact:
+        from cylinder_modal_compact_assembly import compact_columns
+        return compact_columns(nc, nx, ns, scales,
+            ((c, axial_bases[c][:, i], angular_bases[c][:, j])
+             for c in range(nc)
+             for i in range(axial_bases[c].shape[1])
+             for j in range(angular_bases[c].shape[1])))
     if not count:
         return np.empty((len(scales), 0))
     result = np.zeros((len(scales), count))
@@ -188,7 +195,7 @@ def _assemble_columns(nc, nx, ns, axial_bases, angular_bases,
 
 
 def axial_trace_xy_basis(x, y, axis, axial_bases, scales,
-                         *, max_directions=1600):
+                         *, max_directions=1600, compact=False):
     """True frozen Y/X space intersected with all KL axial trace rows."""
     x, y, nc, nx, ns, scales = _check_profiles(
         x, y, axial_bases, scales)
@@ -197,13 +204,22 @@ def axial_trace_xy_basis(x, y, axis, axial_bases, scales,
         angular_bases = [_orthogonal_columns(y[c].T) for c in range(nc)]
         return _assemble_columns(nc, nx, ns, axial_bases,
                                  angular_bases, scales,
-                                 max_directions=max_directions)
+                                 max_directions=max_directions, compact=compact)
     if axis != "Y":
         raise ValueError("MODAL_MVI_INVALID_HALFSTEP_AXIS")
     rows = np.arange(nx) * ns
     count = nc * ns * x.shape[1]
     if count > max_directions:
         raise ValueError("MODAL_MVI_PROJECTED_DIRECTION_LIMIT")
+    if compact:
+        from cylinder_modal_compact_assembly import compact_columns
+        frames = [_axial_partner_frame(x[c].T, axial_bases[c])
+                  for c in range(nc)]
+        es = np.eye(ns)
+        return compact_columns(nc, nx, ns, scales,
+            ((c, frames[c][:, k], es[angle])
+             for c in range(nc) for angle in range(ns)
+             for k in range(frames[c].shape[1])))
     result = np.zeros((len(scales), count))
     cursor = 0
     for c in range(nc):
