@@ -248,12 +248,13 @@ class IndependentVariationalModel:
         standard=np.eye(n)[:,1:-1]
         basis=[]
         for index in range(self.n):
-            if self.case.theory=="KL" and index==2:
-                # Full CLAMPED KL: w=0 and w_x=0 at each axial end.
+            if self.case.theory in ("KL","REDDY") and index==2:
+                # Full physical clamp: KL and cubic axial Reddy warping
+                # both require w=0 and w_x=0 at each axial end.
                 edge=self.dx[[0,-1],:]@standard
                 ns=linalg.null_space(edge, rcond=1.e-12)
                 if ns.shape[1]!=n-4:
-                    raise ValueError("MVI_KL_EDGE_SLOPE_SUBSPACE_INVALID")
+                    raise ValueError(f"MVI_{'{'}self.case.theory{'}'}_EDGE_SLOPE_SUBSPACE_INVALID")
                 basis.append(standard@ns)
             else:
                 basis.append(standard.copy())

@@ -5,8 +5,8 @@ and the existing TE4 reference module. Each continuous kinematics is used to
 build an independent strong equilibrium difference operator.
 
 Scope: linear isotropic homogeneous non-electrical KL, FSDT, Reddy and CUF
-TE1..TE4. Supports prescribed homogeneous axial displacement and, for KL,
-zero axial radial slope. Full production natural edge consistency needs
+TE1..TE4. Supports prescribed homogeneous axial displacement and, for KL
+and Reddy, zero axial radial slope. Full production natural edge consistency needs
 independent physical validation. No calculation occurs during import.
 """
 from __future__ import annotations
@@ -276,12 +276,13 @@ class IndependentStrongModel:
         standard=np.eye(n)[:,1:-1]
         basis=[]
         for index in range(self.n):
-            if self.case.theory=="KL" and index==2:
-                # Full CLAMPED KL: w=0 and w_x=0 at each axial end.
+            if self.case.theory in ("KL","REDDY") and index==2:
+                # Full physical clamp: KL and cubic axial Reddy warping
+                # both require w=0 and w_x=0 at each axial end.
                 edge=self.dx[[0,-1],:]@standard
                 ns=linalg.null_space(edge, rcond=1.e-12)
                 if ns.shape[1]!=n-4:
-                    raise ValueError("MKR_KL_EDGE_SLOPE_SUBSPACE_INVALID")
+                    raise ValueError(f"MKR_{'{'}self.case.theory{'}'}_EDGE_SLOPE_SUBSPACE_INVALID")
                 basis.append(standard@ns)
             else:
                 basis.append(standard.copy())

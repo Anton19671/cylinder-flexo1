@@ -287,10 +287,15 @@ def compile_boundary_program(functional,mechanical,electrical=None,*,spec=None,
             for k in selected:
                 ids,w=_row_weights(0,k,nx,ns,side,j,ops)
                 add("mechanical",ids,w,prescribed[k],f"{side} support q{k} s{j}")
-            # Reference KL classical clamp includes zero normal slope.
-            if functional.theory=="KL" and support in ("CLAMPED","GUIDED","SYMMETRY"):
+            # Full Reddy clamp needs w_x=0 as well: with q=0 the
+            # through-thickness axial displacement is -4*z**3*w_x/(3*h**2).
+            # Do not extend this to simply supported, free or guided Reddy.
+            clamp_slope = (
+                (functional.theory=="KL" and support in ("CLAMPED","GUIDED","SYMMETRY"))
+                or (functional.theory=="REDDY" and support=="CLAMPED"))
+            if clamp_slope:
                 ids,w=_row_weights(1,2,nx,ns,side,j,ops)
-                add("mechanical",ids,w,0.,f"{side} KL slope s{j}")
+                add("mechanical",ids,w,0.,f"{side} {functional.theory} slope s{j}")
             if higher!="NATURAL":
                 for k in range(n):
                     ids,w=_row_weights(1,k,nx,ns,side,j,ops)

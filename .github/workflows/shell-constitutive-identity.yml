@@ -34,7 +34,7 @@ jobs:
       - run: python -m compileall -q mechanics flexoelectric numerics independent_mvi independent_mkr interface ci tests
       - name: Material, modal, method and coupled regression
         run: |
-          python -c 'from cylinder_paths import activate; activate(); import pytest; raise SystemExit(pytest.main(["-q","tests/test_shell_constitutive_identity.py","tests/test_independent_shell_constitutive.py","tests/test_modal_cammalleri_plane_stress_diagnostic.py","tests/test_modal_kl_exact_tangent.py","tests/test_modal_mvi_mkr_branch_isolation.py","tests/test_flexo_gradient_g3d.py","tests/test_cuf_g3d_weak.py","tests/test_director_batched_gateaux.py","tests/test_kelvin_voigt_all_theories.py","tests/test_thickness_locking_audit.py","tests/test_all_seven_flexo_gradient_nonzero.py"]))'
+          python -c 'from cylinder_paths import activate; activate(); import pytest; raise SystemExit(pytest.main(["-q","tests/test_shell_constitutive_identity.py","tests/test_reddy_physical_clamp.py","tests/test_independent_shell_constitutive.py","tests/test_modal_cammalleri_plane_stress_diagnostic.py","tests/test_modal_kl_exact_tangent.py","tests/test_modal_mvi_mkr_branch_isolation.py","tests/test_flexo_gradient_g3d.py","tests/test_cuf_g3d_weak.py","tests/test_director_batched_gateaux.py","tests/test_kelvin_voigt_all_theories.py","tests/test_thickness_locking_audit.py","tests/test_all_seven_flexo_gradient_nonzero.py"]))'
   rawat:
     runs-on: ubuntu-latest
     timeout-minutes: 20
