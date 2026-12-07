@@ -1,0 +1,52 @@
+name: Independent modal low-rank spectrum recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "numerics/cylinder_modal_mvi.py"
+      - "tests/test_modal_mvi_large_seed_coverage.py"
+      - "tests/test_modal_mvi_mkr_branch_isolation.py"
+      - ".github/workflows/modal-large-seed-recovery.yml"
+permissions:
+  contents: read
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  PYTHONPATH: .
+  MPLBACKEND: Agg
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.txt
+      - run: python -c 'from cylinder_paths import activate; activate(); import pytest; raise SystemExit(pytest.main(["-q","tests/test_kl_koiter_classical.py","tests/test_modal_mvi_mkr_branch_isolation.py","tests/test_modal_mvi_large_seed_coverage.py","tests/test_modal_mvi_cammalleri_seed_coverage.py","tests/test_modal_cuf_component_phase_seeds.py","tests/test_modal_mvi_fsdt_reddy_quadrature_seeds.py"]))'
+  kl:
+    needs: contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        grid: [59,69]
+        rank: [1,2,3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.txt
+      - run: python ci/kl_modal_expanded_audit.py ${{ matrix.grid }} ${{ matrix.rank }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kl-spectrum-recovery-${{ matrix.grid }}-rank${{ matrix.rank }}
+          path: rawat_zhong_audit/
+          if-no-files-found: warn

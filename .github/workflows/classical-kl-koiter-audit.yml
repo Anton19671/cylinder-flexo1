@@ -1,9 +1,16 @@
 name: Classical KL Koiter theory and Rawat audit
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
       - audit/classical-kl-koiter-20261207
+    paths:
+      - "mechanics/cylinder_kl_koiter.py"
+      - "mechanics/cylinder_kl_g3d_weak.py"
+      - "mechanics/cylinder_kl_exact_inertia.py"
+      - "numerics/cylinder_modal_linear_physics.py"
+      - "tests/test_kl_koiter_classical.py"
 permissions:
   contents: read
 env:

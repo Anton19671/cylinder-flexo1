@@ -8,7 +8,11 @@ from cylinder_modal_reference import solve_modal_case
 
 def _prepared(method, rank=None, backend="DENSE_REFERENCE"):
     from flexo_gradient_g3d import G3DMaterial
-    f = SimpleNamespace(theory="KL", material=G3DMaterial(100., .3, 0., 0., 0., 0.).for_shell("KL"))
+    from cylinder_kl_koiter import shell_formulation
+    material=G3DMaterial(100., .3, 0., 0., 0., 0.).for_shell("KL")
+    f = SimpleNamespace(theory="KL", material=material,
+                        geometry_model="LINEAR",
+                        shell_formulation=shell_formulation(material,"LINEAR"))
     return SimpleNamespace(method=method, fdm_backend=backend, problem=SimpleNamespace(functional=f),
                            mvi_settings=(None if rank is None else
                                          SimpleNamespace(rank=rank)))
@@ -36,6 +40,7 @@ def test_mvi_dispatch_never_calls_mkr(monkeypatch):
     assert called == ["MVI"]
     assert result["modal_solver_branch"] == "MVI_FIXED_RANK_YX"
     assert result["rank"] == 3
+    assert result["shell_formulation"] == "KL_KOITER_LINEAR_MIDSURFACE"
 
 
 def test_mkr_dispatch_never_calls_mvi(monkeypatch):
@@ -52,6 +57,7 @@ def test_mkr_dispatch_never_calls_mvi(monkeypatch):
                             "modal_solver_branch": "MKR_FULL_SPACE"})
     result = solve_modal_case({"modal": {}})
     assert result["modal_solver_branch"] == "MKR_FULL_SPACE"
+    assert result["shell_formulation"] == "KL_KOITER_LINEAR_MIDSURFACE"
 
 
 @pytest.mark.parametrize("bad", [
