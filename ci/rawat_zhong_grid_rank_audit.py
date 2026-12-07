@@ -81,6 +81,8 @@ def solve(theory, nx, ns, method, rank=None):
         row["solve_elapsed_s"] = time.perf_counter() - start
         if result["theory"] != theory or result["method"] != method or result["constitutive_law"] != law:
             raise ValueError("RESULT_MODEL_METHOD_OR_LAW_MISMATCH")
+        if theory=="KL" and result.get("shell_formulation")!="KL_KOITER_LINEAR_MIDSURFACE":
+            raise ValueError("KL_KOITER_FORMULATION_NOT_ACTIVE")
         if method == "FDM":
             if result["modal_solver_branch"] != "MKR_FULL_SPACE" or "rank" in result:
                 raise ValueError("FDM_BRANCH_MISMATCH")
@@ -111,6 +113,7 @@ def solve(theory, nx, ns, method, rank=None):
         np.savez_compressed(OUT / (label + "_fields.npz"), mechanical_modes=q,
                             frequencies_hz=f, circumferential_wavenumbers=np.asarray(wave,int))
         row.update(status="COMPUTED", constitutive_law=result["constitutive_law"],
+                   shell_formulation=result["shell_formulation"],
                    branch=result["modal_solver_branch"], frequencies_hz=f.tolist(), harmonics=wave,
                    sectors=sectors, mvi_sweeps=result.get("mvi_sweeps"),
                    cutoff_rotational_pair_incomplete=result.get("cutoff_rotational_pair_incomplete"))

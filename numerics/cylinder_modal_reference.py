@@ -407,6 +407,7 @@ def solve_modal_case(case, *, base_dir=None, progress_callback=None, detail_call
             raise ValueError("MODAL_MVI_RESULT_THEORY_CROSSCONTAMINATION")
         result["modal_solver_branch"] = "MVI_FIXED_RANK_YX"
         result["constitutive_law"] = f.material.constitutive_law
+        result["shell_formulation"] = f.shell_formulation
         return result
     if prepared.method == "FDM":
         from cylinder_modal_mkr import solve_modal_mkr
@@ -420,6 +421,7 @@ def solve_modal_case(case, *, base_dir=None, progress_callback=None, detail_call
         if result.get("theory") != f.theory:
             raise ValueError("MODAL_MKR_RESULT_THEORY_CROSSCONTAMINATION")
         result["constitutive_law"] = f.material.constitutive_law
+        result["shell_formulation"] = f.shell_formulation
         return result
     raise ValueError("MODAL_UNKNOWN_NUMERICAL_METHOD")
 
@@ -580,6 +582,7 @@ def run_modal_case(case, case_path):
            if "rank" in result else {}),
         "scale_model": case["scale_model"], "material_model": "HOOKE",
         "constitutive_law": result["constitutive_law"],
+        "shell_formulation": result.get("shell_formulation","UNSPECIFIED"),
         "geometry_model": str(case["geometry_model"]).upper(),
         "status": "MODAL_COMPLETED", "converged": True,
         "accepted_steps": int(len(result["frequencies_hz"])),

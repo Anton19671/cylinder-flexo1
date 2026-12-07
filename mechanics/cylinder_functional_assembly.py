@@ -29,6 +29,7 @@ import numpy as np
 from flexo_gradient_g3d import G3DMaterial, enthalpy_parts
 from cylinder_kinematic_models import normalized_model
 from cylinder_kl_exact_inertia import kl_inertial_weak_action, kl_inertial_jet_coefficients
+from cylinder_kl_koiter import is_classical_koiter, shell_formulation
 from cylinder_kelvin_voigt import kelvin_voigt_thickness_weak, KelvinVoigtGlobal
 from cylinder_g3d_natural_edges import axial_natural_end_tractions
 from cylinder_formal_strong_balance import formal_coupled_balance
@@ -330,6 +331,8 @@ class CylinderFunctional:
         if not isinstance(material,G3DMaterial):raise TypeError("material must be G3DMaterial")
         self.material=material.for_shell(self.theory)
         self.geometry_model=normalized_model(geometry_model)
+        self.classical_koiter=is_classical_koiter(self.material,self.geometry_model)
+        self.shell_formulation=shell_formulation(self.material,self.geometry_model)
         self.R=float(radius_m)
         self.h=float(thickness_m)
         if (not math.isfinite(self.R) or not math.isfinite(self.h) or
@@ -442,7 +445,9 @@ class CylinderFunctional:
                 mcoef[:,:,i,j]=weak.mechanical.reshape(self.n_mechanical,self.n_derivatives).T
                 if self.electrical_on:
                     ecoef[:,:,i,j]=weak.electrical.T
-                if energy_breakdown:
+                if energy_breakdown and self.classical_koiter:
+                    parts["classical"]+=self.W[i,j]*weak.energy_j_per_m2
+                elif energy_breakdown:
                     for z,w in zip(zgauss,wgauss):
                         point=self._point(jets,z)
                         ent=enthalpy_parts(point.strain6,point.gradient6x3,
@@ -570,7 +575,7 @@ class CylinderFunctional:
                 q,v,a,Dx=self.ops.Dx,Ds=self.ops.Ds,
                 wx=self.ops.wx,ws=self.ops.ws,radius_m=self.R,
                 thickness_m=self.h,density_kg_m3=rho,
-                geometry_model=self.geometry_model)
+                geometry_model=self.geometry_model,midsurface_measure=self.classical_koiter)
             mc[:3]+=inertia
             if alpha:
                 # M(q)*v only: no nonlinear gyroscopic velocity-square
@@ -579,7 +584,7 @@ class CylinderFunctional:
                     q,np.zeros_like(v),v,Dx=self.ops.Dx,Ds=self.ops.Ds,
                     wx=self.ops.wx,ws=self.ops.ws,radius_m=self.R,
                     thickness_m=self.h,density_kg_m3=rho,
-                    geometry_model=self.geometry_model)
+                    geometry_model=self.geometry_model,midsurface_measure=self.classical_koiter)
                 mc[:3]+=alpha*damping
         elif is_dynamic and self.theory.startswith("CUF_TE"):
             # CUF mass has zero derivative-jet coefficients. The exact
@@ -730,7 +735,7 @@ class CylinderFunctional:
                 q,v,accel,Dx=self.ops.Dx,Ds=self.ops.Ds,
                 wx=self.ops.wx,ws=self.ops.ws,radius_m=self.R,
                 thickness_m=self.h,density_kg_m3=density,
-                geometry_model=self.geometry_model)
+                geometry_model=self.geometry_model,midsurface_measure=self.classical_koiter)
         if self.theory.startswith("CUF_"):
             N=int(self.theory[-1])
             m=mass_matrix_te(radius_m=self.R,thickness_m=self.h,

@@ -163,6 +163,10 @@ def kelvin_voigt_thickness_weak(qjets, vjets, material, *, theory,
     coefficient=np.zeros((nfield,len(names)),float)
     if eta==0:
         return KelvinVoigtWeak(coefficient,0.,0.)
+    from cylinder_kl_koiter import is_classical_koiter, weak_energy_and_force
+    if is_classical_koiter(material,geometry_model):
+        energy,force=weak_energy_and_force(vjets,R,h,material)
+        return KelvinVoigtWeak(eta*force,2.*eta*energy,eta*energy)
     zs,weights=gauss_thickness(h,n_gauss)
     power=0.
     if theory=="KL":

@@ -72,6 +72,9 @@ class DirectStrongShell:
         self.thickness_m=h
         self.n_gauss=n_gauss
         self.geometry_model=normalized_model(geometry_model)
+        from cylinder_kl_koiter import is_classical_koiter, shell_formulation
+        self.classical_koiter=is_classical_koiter(self.material,self.geometry_model)
+        self.shell_formulation=shell_formulation(self.material,self.geometry_model)
         self.electrical_on=material.kappa_f_per_m>0
         self.n_mechanical=(3 if self.theory=="KL" else
                            5 if self.theory in ("FSDT","REDDY") else
@@ -192,7 +195,8 @@ class DirectStrongShell:
         elif dynamic and self.theory=="KL":
             from cylinder_kl_exact_inertia import kl_inertial_coefficients_from_jets
             params=dict(radius_m=self.grid.radius_m,thickness_m=self.thickness_m,
-                        density_kg_m3=rho,geometry_model=self.geometry_model)
+                        density_kg_m3=rho,geometry_model=self.geometry_model,
+                        midsurface_measure=self.classical_koiter)
             mc[:3]+=kl_inertial_coefficients_from_jets(mder[:3],vd[:3],ad[:3],**params)
             if alpha:
                 # M(q)*v: zero velocity in this evaluation excludes the
@@ -246,7 +250,8 @@ class DirectStrongShell:
                                 radius_m=self.grid.radius_m,
                                 thickness_m=self.thickness_m,
                                 density_kg_m3=1.,
-                                geometry_model=self.geometry_model)
+                                geometry_model=self.geometry_model,
+                                midsurface_measure=self.classical_koiter)
                             amplitudes[side_index]=np.maximum(
                                 amplitudes[side_index],np.abs(inertia[1,:,0,0]))
         else:

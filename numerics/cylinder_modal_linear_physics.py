@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-def _kl_linear_local_tangent(functional):
+def _kl_exact_metric_linear_local_tangent(functional):
     """Exact Hessian of the linear KL weak energy in surface-jet coordinates.
 
     Form B^T C B directly at each thickness point.  Differencing weak
@@ -46,6 +46,17 @@ def _kl_linear_local_tangent(functional):
                 strains @ stress +
                 np.einsum("ijk,jk->i", gradients, higher_stress))
     return local
+
+
+
+def _kl_linear_local_tangent(functional):
+    from cylinder_kl_koiter import is_classical_koiter, local_stiffness
+    if getattr(functional,"theory","KL")!="KL":
+        raise ValueError("MODAL_KL_TANGENT_THEORY_MISMATCH")
+    material=functional.material.for_shell("KL")
+    if is_classical_koiter(material,getattr(functional,"geometry_model","LINEAR")):
+        return local_stiffness(functional.R,functional.h,material.young_pa,material.poisson)
+    return _kl_exact_metric_linear_local_tangent(functional)
 
 
 class _LocalMechanicalTangent:

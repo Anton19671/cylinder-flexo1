@@ -350,6 +350,9 @@ def thickness_enthalpy(jets:KLSurfaceJets,material:G3DMaterial,*,
                        geometry_model="GREEN_LAGRANGE"):
     material=material.for_shell("KL")
     R,h=_geometry(radius_m,thickness_m)
+    from cylinder_kl_koiter import is_classical_koiter, weak_energy_and_force
+    if is_classical_koiter(material,geometry_model):
+        return weak_energy_and_force(jets,R,h,material)[0]
     result=0.
     z,w=gauss_thickness(h,n_gauss)
     for zz,ww in zip(z,w):
@@ -360,7 +363,7 @@ def thickness_enthalpy(jets:KLSurfaceJets,material:G3DMaterial,*,
     return float(result)
 
 
-def thickness_weak_coefficients(jets:KLSurfaceJets,material:G3DMaterial,*,
+def exact_metric_thickness_weak_coefficients(jets:KLSurfaceJets,material:G3DMaterial,*,
                                 radius_m,thickness_m,n_gauss=12,
                                 geometry_model="GREEN_LAGRANGE"):
     """Thickness-integrated KL virtual work coefficients for all 10 jets.
@@ -416,5 +419,21 @@ def thickness_weak_coefficients(jets:KLSurfaceJets,material:G3DMaterial,*,
     return KLWeak(float(energy),mech,electrical,len(zs))
 
 
+def thickness_weak_coefficients(jets:KLSurfaceJets,material:G3DMaterial,*,
+                                radius_m,thickness_m,n_gauss=12,
+                                geometry_model="GREEN_LAGRANGE"):
+    """Default classical linear KL; preserve explicit electro-gradient and nonlinear laws."""
+    from cylinder_kl_koiter import is_classical_koiter, weak_energy_and_force
+    material=material.for_shell("KL")
+    if is_classical_koiter(material,geometry_model):
+        R,h=_geometry(radius_m,thickness_m)
+        energy,force=weak_energy_and_force(jets,R,h,material)
+        return KLWeak(energy,force,np.zeros((len(jets.psi),3)),n_gauss)
+    return exact_metric_thickness_weak_coefficients(jets,material,
+        radius_m=radius_m,thickness_m=thickness_m,n_gauss=n_gauss,
+        geometry_model=geometry_model)
+
+
 __all__=("KLSurfaceJets","KLPoint","KLWeak","FIELDS","ELEC_FIELDS",
-         "kl_point","thickness_enthalpy","thickness_weak_coefficients")
+         "kl_point","thickness_enthalpy","thickness_weak_coefficients",
+         "exact_metric_thickness_weak_coefficients")

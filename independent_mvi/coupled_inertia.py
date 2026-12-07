@@ -21,6 +21,7 @@ from cuf_g3d_weak import mass_matrix_te
 from cylinder_director_g3d import (DirectorSurfaceJets,
                                     kinetic_weak_coefficients)
 from cylinder_kl_exact_inertia import kl_inertial_coefficients_from_jets
+from cylinder_kl_koiter import is_classical_koiter
 
 
 def _field(surface,field,label):
@@ -137,7 +138,8 @@ class NativeCoupledMVIInertia:
                 radius_m=model.grid.radius_m,
                 thickness_m=model.thickness_m,
                 density_kg_m3=self.density_kg_m3,
-                geometry_model=model.geometry_model)
+                geometry_model=model.geometry_model,
+                midsurface_measure=is_classical_koiter(model.material,model.geometry_model))
             local[:,:3]=np.swapaxes(coeff,0,1)
             if rate:
                 z=np.zeros_like(v)
@@ -146,7 +148,8 @@ class NativeCoupledMVIInertia:
                     radius_m=model.grid.radius_m,
                     thickness_m=model.thickness_m,
                     density_kg_m3=self.density_kg_m3,
-                    geometry_model=model.geometry_model)
+                    geometry_model=model.geometry_model,
+                midsurface_measure=is_classical_koiter(model.material,model.geometry_model))
                 local[:,:3]+=rate*np.swapaxes(damping,0,1)
         else:
             raise ValueError("MVI_INERTIA_UNSUPPORTED_THEORY")

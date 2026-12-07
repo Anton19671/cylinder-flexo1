@@ -11,6 +11,7 @@ from flexo_gradient_g3d import enthalpy_derivatives,enthalpy_parts
 from cylinder_director_g3d import _displacement as _director_displacement
 from cylinder_kl_g3d_weak import _data as _kl_data, _normal_jets as _kl_normal_jets
 from cylinder_normal_double_traction import recover_normal_double_traction
+from cylinder_kl_koiter import recover_midsurface_strain
 
 
 def recover_thickness_fields(functional,mechanical,electrical=None,*,n_thickness=11):
@@ -49,6 +50,8 @@ def recover_thickness_fields(functional,mechanical,electrical=None,*,n_thickness
             jets=functional._make_jets(qjets,pjets,i,j)
             normal=(_kl_normal_jets(_kl_data(jets),functional.R)[0]
                     if functional.theory=="KL" else None)
+            if functional.classical_koiter:
+                normal=np.array((-jets.qx[2],jets.q[1]/functional.R-jets.qs[2],1.))
             for k,zk in enumerate(z):
                 point=functional._point(jets,float(zk))
                 if functional.theory.startswith("CUF_TE"):
@@ -61,23 +64,23 @@ def recover_thickness_fields(functional,mechanical,electrical=None,*,n_thickness
                 else:
                     displacement[k,i,j]=jets.q+float(zk)*(
                         normal-np.array((0.,0.,1.)))
-                s,m,d=enthalpy_derivatives(point.strain6,point.gradient6x3,
-                                            point.electric3,functional.material)
-                strain[k,i,j]=point.strain6
-                gradient[k,i,j]=point.gradient6x3
+                e,g=(recover_midsurface_strain(jets,functional.R,float(zk))
+                     if functional.classical_koiter else (point.strain6,point.gradient6x3))
+                s,m,d=enthalpy_derivatives(e,g,point.electric3,functional.material)
+                strain[k,i,j]=e
+                gradient[k,i,j]=g
                 stress[k,i,j]=s
                 hyper[k,i,j]=m
                 deformation_gradient[k,i,j]=point.deformation_gradient
                 nominal,double=recover_normal_double_traction(
-                    point.deformation_gradient,s,m)
+                    np.eye(3) if functional.classical_koiter else point.deformation_gradient,s,m)
                 classical_nominal[k,i,j]=nominal
                 double_traction[k,i,j]=double
                 electric[k,i,j]=point.electric3
                 induction[k,i,j]=d
                 deformation_determinant[k,i,j]=(
                     point.det_f if hasattr(point,"det_f") else point.determinant)
-                energy[k,i,j]=enthalpy_parts(point.strain6,point.gradient6x3,
-                                     point.electric3,functional.material)["total"]
+                energy[k,i,j]=enthalpy_parts(e,g,point.electric3,functional.material)["total"]
     arrays=dict(z_m=z,displacement3_m=displacement,strain6=strain,gradient6x3=gradient,stress6_pa=stress,
         hyperstress6x3_pa_m=hyper,
         deformation_gradient3x3=deformation_gradient,

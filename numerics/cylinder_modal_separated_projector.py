@@ -131,8 +131,10 @@ def _director_inertial_jet_matrix(functional, density, local_tangent):
 
 def _kl_inertial_jet_matrix(functional, density, local_tangent):
     """Exact reference-state KL inertia in the surface-jet ordering."""
+    from cylinder_kl_koiter import is_classical_koiter
+    classical=is_classical_koiter(functional.material,functional.geometry_model)
     key = ("KL", float(functional.R), float(functional.h), float(density),
-           str(functional.geometry_model), int(functional.n_derivatives))
+           str(functional.geometry_model), int(functional.n_derivatives),classical)
     cached = getattr(local_tangent, "_separated_kl_inertia", None)
     if cached is not None and cached[0] == key:
         return cached[1]
@@ -152,7 +154,8 @@ def _kl_inertial_jet_matrix(functional, density, local_tangent):
         coefficients = kl_inertial_coefficients_from_jets(
             (zero, zero, zero), (zero, zero, zero), tuple(acceleration),
             radius_m=functional.R, thickness_m=functional.h,
-            density_kg_m3=density, geometry_model=functional.geometry_model)
+            density_kg_m3=density, geometry_model=functional.geometry_model,
+            midsurface_measure=classical)
         # The physical library returns (derivative, component); modal weak
         # jet storage is (component, derivative).
         local9[:, column] = np.transpose(coefficients[:, :, 0, 0],

@@ -259,10 +259,22 @@ class IndependentStrongModel:
         for xi,wi in zip(zeta,wts):
             z=.5*c.thickness_m*xi
             H=1+z/c.radius_m
-            scale=.5*c.thickness_m*wi*H
+            # Classical Koiter is integrated over the midsurface measure.
+            scale=.5*c.thickness_m*wi*(1. if c.theory=="KL" else H)
             displacement,dz=_kinematic_coefficients(
                 c.theory,z,c.radius_m,c.thickness_m)
-            b=_strain_matrices(displacement,dz,c.radius_m,z)
+            if c.theory=="KL":
+                R=c.radius_m
+                b=np.zeros((6,6,3))
+                # e0 + z*kappa, using the independent derivative ordering.
+                b[1,0,0]=1.; b[3,0,2]=-z
+                b[2,1,1]=1.+2.*z/R
+                b[0,1,2]=1./R+z/R**2
+                b[5,1,2]=-z
+                b[2,3,0]=1.; b[1,3,1]=1.+2.*z/R
+                b[4,3,2]=-2.*z
+            else:
+                b=_strain_matrices(displacement,dz,c.radius_m,z)
             for i in range(6):
                 for j in range(6):
                     self.stiffness[i,j]+=scale*b[i].T@hooke@b[j]

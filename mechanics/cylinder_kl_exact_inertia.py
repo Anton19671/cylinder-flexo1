@@ -84,7 +84,7 @@ def _normal_data_from_jets(q,qx,qs,v,vx,vs,a,ax,ass,R):
 
 def kl_inertial_jet_coefficients(mechanical, velocity, acceleration, *,
                                   Dx, Ds, wx, ws, radius_m, thickness_m,
-                                  density_kg_m3,geometry_model="GREEN_LAGRANGE"):
+                                  density_kg_m3,geometry_model="GREEN_LAGRANGE",midsurface_measure=False):
     """Return KL inertial virtual-work coefficients before surface IBP.
 
     Order: (q,q_x,q_s), each coefficient (3,nx,ns). They are the
@@ -119,12 +119,12 @@ def kl_inertial_jet_coefficients(mechanical, velocity, acceleration, *,
         (v,apply_axial(v,Dx),apply_periodic(v,Ds)),
         (a,apply_axial(a,Dx),apply_periodic(a,Ds)),
         radius_m=R,thickness_m=h,density_kg_m3=rho,
-        geometry_model=geometry_model)
+        geometry_model=geometry_model,midsurface_measure=midsurface_measure)
 
 
 def kl_inertial_coefficients_from_jets(qjets, vjets, ajets, *,
                                       radius_m, thickness_m, density_kg_m3,
-                                      geometry_model="GREEN_LAGRANGE"):
+                                      geometry_model="GREEN_LAGRANGE",midsurface_measure=False):
     """Local KL inertia from (value, x derivative, s derivative) tuples.
 
     No differentiation matrix, quadrature, boundary closure or numerical
@@ -147,7 +147,9 @@ def kl_inertial_coefficients_from_jets(qjets, vjets, ajets, *,
     model=normalized_model(geometry_model)
     a_vec=np.moveaxis(a,0,-1)
     m0=rho*h
-    m1=rho*h**3/(12.*R)
+    if midsurface_measure and model!="LINEAR":
+        raise ValueError("KOITER_MIDSURFACE_MASS_REQUIRES_LINEAR")
+    m1=0. if midsurface_measure else rho*h**3/(12.*R)
     m2=rho*h**3/12.
     if model!="GREEN_LAGRANGE":
         # The LINEAR / von Karman KL director is the small-rotation map
@@ -186,7 +188,7 @@ def kl_inertial_coefficients_from_jets(qjets, vjets, ajets, *,
 
 def kl_inertial_weak_action(mechanical, velocity, acceleration, *,
                             Dx, Ds, wx, ws, radius_m, thickness_m,
-                            density_kg_m3,geometry_model="GREEN_LAGRANGE"):
+                            density_kg_m3,geometry_model="GREEN_LAGRANGE",midsurface_measure=False):
     """Assemble KL inertial virtual work by the selected director map.
 
     This and natural end diagnostics share one exact local inertial
@@ -195,7 +197,7 @@ def kl_inertial_weak_action(mechanical, velocity, acceleration, *,
     coefficients=kl_inertial_jet_coefficients(
         mechanical,velocity,acceleration,Dx=Dx,Ds=Ds,wx=wx,ws=ws,
         radius_m=radius_m,thickness_m=thickness_m,
-        density_kg_m3=density_kg_m3,geometry_model=geometry_model)
+        density_kg_m3=density_kg_m3,geometry_model=geometry_model,midsurface_measure=midsurface_measure)
     W=np.asarray(wx,float)[:,None]*np.asarray(ws,float)[None,:]
     Dx=Dx if is_sparse_matrix(Dx) else np.asarray(Dx,float)
     Ds=Ds if is_sparse_matrix(Ds) else np.asarray(Ds,float)
@@ -209,7 +211,7 @@ def kl_inertial_weak_action(mechanical, velocity, acceleration, *,
 
 def kl_kinetic_energy(mechanical, velocity, *, Dx, Ds, wx, ws,
                       radius_m,thickness_m,density_kg_m3,
-                      geometry_model="GREEN_LAGRANGE"):
+                      geometry_model="GREEN_LAGRANGE",midsurface_measure=False):
     """KL kinetic energy using the same selected director kinematics."""
     q=np.asarray(mechanical,float);v=np.asarray(velocity,float)
     zeros=np.zeros_like(v)
@@ -231,7 +233,9 @@ def kl_kinetic_energy(mechanical, velocity, *, Dx, Ds, wx, ws,
         vx=apply_axial(v,Dx);vs=apply_periodic(v,Ds)
         nt=np.stack((-vx[2],v[1]/R-vs[2],np.zeros_like(v[0])),axis=-1)
     vec=np.moveaxis(v,0,-1)
-    m0,m1,m2=rho*h,rho*h**3/(12.*R),rho*h**3/12.
+    if midsurface_measure and model!="LINEAR":
+        raise ValueError("KOITER_MIDSURFACE_MASS_REQUIRES_LINEAR")
+    m0,m1,m2=rho*h,(0. if midsurface_measure else rho*h**3/(12.*R)),rho*h**3/12.
     local=.5*(m0*np.sum(vec*vec,axis=-1)+
               2*m1*np.sum(vec*nt,axis=-1)+m2*np.sum(nt*nt,axis=-1))
     total=float(np.sum(local*wx[:,None]*ws[None,:]))

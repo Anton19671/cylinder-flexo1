@@ -9,7 +9,7 @@ from modal_mvi_case_comparison import compare_modal_results
 from modal_mvi_rawat_te1_cc_audit import check_comparable_cases
 
 p=argparse.ArgumentParser()
-p.add_argument("grid",type=int,choices=(49,59,69,81,101,129))
+p.add_argument("grid",type=int,choices=(13,33,49,59,69,81,101,129))
 p.add_argument("rank",type=int,choices=range(9))
 args=p.parse_args()
 audit.OUT.mkdir(exist_ok=True)

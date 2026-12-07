@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 import cylinder_modal_linear_physics as modal_linear_physics
-from cylinder_modal_linear_physics import _kl_linear_local_tangent
+from cylinder_modal_linear_physics import _kl_exact_metric_linear_local_tangent
 from flexo_gradient_g3d import G3DMaterial
 import modal_cammalleri_plane_stress_diagnostic as diagnostic
 
@@ -69,7 +69,7 @@ def test_plane_stress_variational_kl_hessian_is_symmetric_and_no_stiffer():
     f = _functional()
     three_dimensional = diagnostic.legacy_3d_local_tangent(f)
     plane_stress = diagnostic.plane_stress_local_tangent(f)
-    np.testing.assert_allclose(_kl_linear_local_tangent(f), plane_stress,
+    np.testing.assert_allclose(_kl_exact_metric_linear_local_tangent(f), plane_stress,
                                rtol=2.e-12, atol=1.e-5)
     assert plane_stress.shape == three_dimensional.shape == (30,30)
     assert np.isfinite(plane_stress).all()
@@ -112,7 +112,7 @@ def test_legacy_and_reduced_bending_couplings_have_independent_exact_reference()
     E, nu = f.material.young_pa, f.material.poisson
     q11 = E / (1. - nu**2)
     c11 = E * (1. - nu) / ((1. + nu) * (1. - 2. * nu))
-    reduced = _kl_linear_local_tangent(f)
+    reduced = _kl_exact_metric_linear_local_tangent(f)
     legacy = diagnostic.legacy_3d_local_tangent(f)
     np.testing.assert_allclose(reduced[20,25], q11*moment, rtol=2.e-9, atol=1.e-8)
     np.testing.assert_allclose(legacy[20,25], c11*moment, rtol=2.e-9, atol=1.e-8)
