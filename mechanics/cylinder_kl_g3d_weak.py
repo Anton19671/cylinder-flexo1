@@ -348,6 +348,7 @@ def kl_point(jets:KLSurfaceJets,*,z_m,radius_m,thickness_m,
 def thickness_enthalpy(jets:KLSurfaceJets,material:G3DMaterial,*,
                        radius_m,thickness_m,n_gauss=12,
                        geometry_model="GREEN_LAGRANGE"):
+    material=material.for_shell("KL")
     R,h=_geometry(radius_m,thickness_m)
     result=0.
     z,w=gauss_thickness(h,n_gauss)
@@ -367,6 +368,7 @@ def thickness_weak_coefficients(jets:KLSurfaceJets,material:G3DMaterial,*,
     Complex step is used ONLY on the analytic normal geometry (F and F_i).
     The G3D material derivative is analytical, from enthalpy_derivatives.
     """
+    material=material.for_shell("KL")
     R,h=_geometry(radius_m,thickness_m)
     mech=np.zeros((3,len(FIELDS)),float)
     electrical=np.zeros((len(jets.psi),len(ELEC_FIELDS)),float)

@@ -293,6 +293,7 @@ def director_point(jets: DirectorSurfaceJets, *, theory, z_m, radius_m, thicknes
 def thickness_enthalpy(jets: DirectorSurfaceJets, material: G3DMaterial, *,
                         theory, radius_m, thickness_m, n_gauss=12,
                         geometry_model="GREEN_LAGRANGE"):
+    material=material.for_shell(theory)
     R,h=_check_geometry(radius_m,thickness_m)
     total=0.
     zs,ws=gauss_thickness(h,n_gauss)
@@ -339,6 +340,7 @@ def thickness_weak_coefficients(jets: DirectorSurfaceJets, material: G3DMaterial
 
     This routine does NOT integrate over x,s or enforce edge boundary traces.
     """
+    material=material.for_shell(theory)
     R,h=_check_geometry(radius_m,thickness_m)
     mech=np.zeros((5,len(FIELDS)))
     elec=np.zeros((jets.potential_order+1,len(ELECTRICAL_FIELDS)))

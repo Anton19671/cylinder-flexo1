@@ -17,9 +17,13 @@ G3D remains the default for historical material constructors.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import numpy as np
+
+
+CLASSICAL_SHELLS = frozenset(("KL", "FSDT", "REDDY"))
+SHELL_THEORIES = CLASSICAL_SHELLS | frozenset(f"CUF_TE{i}" for i in range(1, 5))
 
 
 @dataclass(frozen=True)
@@ -31,6 +35,7 @@ class G3DMaterial:
     mu2_c_per_m: float
     kappa_f_per_m: float
     gradient_model: str = "G3D"
+    shell_theory: str | None = None
 
     def __post_init__(self):
         for name in ("young_pa", "poisson", "ell_m", "mu1_c_per_m",
@@ -51,6 +56,41 @@ class G3DMaterial:
         if mode not in ("G3D","GZ"):
             raise ValueError("gradient_model must be G3D or Gz")
         object.__setattr__(self,"gradient_model",mode)
+        if self.shell_theory is not None and self.shell_theory not in SHELL_THEORIES:
+            raise ValueError("UNKNOWN_SHELL_CONSTITUTIVE_THEORY")
+
+    def for_shell(self, theory):
+        """Bind once to the exact shell identity; never rebind to another theory."""
+        if theory not in SHELL_THEORIES:
+            raise ValueError("UNKNOWN_SHELL_CONSTITUTIVE_THEORY")
+        if self.shell_theory is not None and self.shell_theory != theory:
+            raise ValueError(f"SHELL_CONSTITUTIVE_THEORY_MISMATCH: {self.shell_theory} != {theory}")
+        return self if self.shell_theory == theory else replace(self, shell_theory=theory)
+
+    @property
+    def constitutive_law(self):
+        # Only the uncoupled classical elastic limit is reduced here.  The
+        # G3D/Gz electro-gradient functional requires a separate derivation.
+        if (self.shell_theory in CLASSICAL_SHELLS and self.ell_m == 0.
+                and self.mu1_c_per_m == 0. and self.mu2_c_per_m == 0.
+                and self.kappa_f_per_m == 0.):
+            return "SHELL_PLANE_STRESS"
+        return "FULL_3D"
+
+    def classical_stress(self, strain6):
+        """Engineering-conjugate stress for the immutable material identity."""
+        e = _array(strain6, (6,), "strain6")
+        G = self.shear_modulus
+        sigma = np.empty(6, float)
+        if self.constitutive_law == "SHELL_PLANE_STRESS":
+            q = self.young_pa / (1. - self.poisson**2)
+            sigma[0] = q * (e[0] + self.poisson * e[1])
+            sigma[1] = q * (e[1] + self.poisson * e[0])
+            sigma[2] = 0.
+        else:
+            sigma[:3] = self.lame_lambda * np.sum(e[:3]) + 2. * G * e[:3]
+        sigma[3:] = G * e[3:]
+        return sigma
 
     @property
     def active_gradient_components(self):
@@ -159,7 +199,11 @@ def enthalpy_parts(strain6, grad6x3, electric3, material: G3DMaterial):
     ell2 = material.ell_m**2
     g = active_strain_gradients(g, material.gradient_model)
     t, b = gradient_invariants(g)
-    WC = .5*lam*e[:3].sum()**2 + G*(np.dot(e[:3],e[:3])+.5*np.dot(e[3:],e[3:]))
+    if material.constitutive_law == "SHELL_PLANE_STRESS":
+        # Stable direct Schur-reduced energy; do not subtract two large 3D energies.
+        WC = .5 * np.dot(e, material.classical_stress(e))
+    else:
+        WC = .5*lam*e[:3].sum()**2 + G*(np.dot(e[:3],e[:3])+.5*np.dot(e[3:],e[3:]))
     WG = ell2*(.5*lam*np.dot(t,t) + G*(np.sum(g[:3]**2) + .5*np.sum(g[3:]**2)))
     WE = -.5*material.kappa_f_per_m*np.dot(electric,electric)
     WF = -material.mu1_c_per_m*np.dot(electric,t) - material.mu2_c_per_m*np.dot(electric,b)
@@ -178,9 +222,7 @@ def enthalpy_derivatives(strain6, grad6x3, electric3, material: G3DMaterial):
     ell2, m1, m2 = material.ell_m**2, material.mu1_c_per_m, material.mu2_c_per_m
     g = active_strain_gradients(g, material.gradient_model)
     t, b = gradient_invariants(g)
-    sigma = np.empty(6,float)
-    sigma[:3] = lam*np.sum(e[:3]) + 2*G*e[:3]
-    sigma[3:] = G*e[3:]
+    sigma = material.classical_stress(e)
     hyper = np.zeros((6,3),float)
     for k in range(3):
         hyper[:3,k] = ell2*(lam*t[k] + 2*G*g[:3,k]) - m1*electric[k]

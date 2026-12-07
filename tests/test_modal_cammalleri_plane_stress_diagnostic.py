@@ -67,8 +67,10 @@ def test_plane_stress_schur_is_exact_constitutive_elimination():
 
 def test_plane_stress_variational_kl_hessian_is_symmetric_and_no_stiffer():
     f = _functional()
-    three_dimensional = _kl_linear_local_tangent(f)
+    three_dimensional = diagnostic.legacy_3d_local_tangent(f)
     plane_stress = diagnostic.plane_stress_local_tangent(f)
+    np.testing.assert_allclose(_kl_linear_local_tangent(f), plane_stress,
+                               rtol=2.e-12, atol=1.e-5)
     assert plane_stress.shape == three_dimensional.shape == (30,30)
     assert np.isfinite(plane_stress).all()
     np.testing.assert_allclose(plane_stress,plane_stress.T,rtol=1.e-12,atol=1.e-7)

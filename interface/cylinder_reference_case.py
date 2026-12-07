@@ -550,7 +550,8 @@ def run_reference_case(case,case_path):
              "steps":[],"mesh_convergence_verified":False}
     functional=prepared.problem.functional
     postprocess=_postprocess_options(case)
-    summary['thickness_locking_diagnostic']=thickness_locking_diagnostic(functional.theory,functional.material.poisson)
+    summary['constitutive_law']=functional.material.constitutive_law
+    summary['thickness_locking_diagnostic']=thickness_locking_diagnostic(functional.theory,functional.material.poisson,functional.material.constitutive_law)
     summary['director_kinematics_diagnostic']=director_rotation_diagnostic(functional.theory)
     grid=case.get('mvi_grid' if prepared.method=='MVI' else 'fdm_grid') or case.get('grid') or {}
     summary['spatial_operator_diagnostics']=spatial_operator_diagnostics(functional.ops,grid.get('operator_scheme','LEGACY_REFERENCE'))
@@ -690,7 +691,8 @@ def run_reference_dynamic_case(case,case_path,*,prepared=None):
         "damping":{"kind":"MASS_PROPORTIONAL" if dyn.mass_damping_rate_per_s else "NONE",
                    "mass_damping_rate_per_s":dyn.mass_damping_rate_per_s},
         "convergence_meaning":"full admissible effective Newmark residual"}
-    summary['thickness_locking_diagnostic']=thickness_locking_diagnostic(f.theory,f.material.poisson)
+    summary['constitutive_law']=f.material.constitutive_law
+    summary['thickness_locking_diagnostic']=thickness_locking_diagnostic(f.theory,f.material.poisson,f.material.constitutive_law)
     summary['director_kinematics_diagnostic']=director_rotation_diagnostic(f.theory)
     grid=case.get('mvi_grid' if prepared.method=='MVI' else 'fdm_grid') or case.get('grid') or {}
     summary['spatial_operator_diagnostics']=spatial_operator_diagnostics(f.ops,grid.get('operator_scheme','LEGACY_REFERENCE'))

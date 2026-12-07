@@ -66,7 +66,21 @@ def plane_stress_local_tangent(functional):
     if (f.theory!="KL" or f.geometry_model!="LINEAR" or
             f.material.ell_m!=0 or f.electrical_on):
         raise ValueError("CAMMALLERI_PLANE_STRESS_DIAGNOSTIC_REQUIRES_LINEAR_MACRO_KL")
-    q=reduced_plane_stress_matrix(f.material)
+    return _diagnostic_kl_tangent(f, reduced_plane_stress_matrix(f.material))
+
+
+def legacy_3d_local_tangent(f):
+    """Historical unreduced KL, diagnostic only (never a production option)."""
+    if (f.theory!="KL" or f.geometry_model!="LINEAR" or
+            f.material.ell_m!=0 or f.electrical_on):
+        raise ValueError("CAMMALLERI_PLANE_STRESS_DIAGNOSTIC_REQUIRES_LINEAR_MACRO_KL")
+    G, lam = f.material.shear_modulus, f.material.lame_lambda
+    q = np.diag((2*G, 2*G, 2*G, G, G, G))
+    q[:3,:3] += lam
+    return _diagnostic_kl_tangent(f, q)
+
+
+def _diagnostic_kl_tangent(f, q):
     local=np.zeros((30,30))
     identity=np.eye(3)
     zero=np.zeros((3,3))
@@ -104,7 +118,10 @@ def run_case(base,nx,ns,variant):
     try:
         if variant=="plane_stress_diagnostic":
             modal_linear_physics._kl_linear_local_tangent=plane_stress_local_tangent
-        elif variant!="production_3d":
+        elif variant=="production_3d":
+            # Keep the historical output key; this is now explicitly legacy 3D.
+            modal_linear_physics._kl_linear_local_tangent=legacy_3d_local_tangent
+        else:
             raise ValueError("Unknown constitutive diagnostic")
         result=solve_modal_case(case)
     finally:

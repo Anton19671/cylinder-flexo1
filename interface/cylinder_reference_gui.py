@@ -183,7 +183,9 @@ def reference_locking_message(case):
     """Display both bending and finite-rotation limitations without changing physics."""
     theory=str(case.get('theory','')).upper()
     if theory=='CUF':theory='CUF_'+str(case.get('cuf_model','')).upper()
-    info=thickness_locking_diagnostic(theory,case['material']['nu0'])
+    law=('SHELL_PLANE_STRESS' if case.get('scale_model')=='MACRO'
+         and theory in ('KL','FSDT','REDDY') else 'FULL_3D')
+    info=thickness_locking_diagnostic(theory,case['material']['nu0'],law)
     warnings=[]
     if info['thickness_locking']=='YES':
         warnings.append('Полная 3D-упругость и данная кинематика могут завышать '

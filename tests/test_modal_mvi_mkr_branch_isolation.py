@@ -7,7 +7,9 @@ from cylinder_modal_reference import solve_modal_case
 
 
 def _prepared(method, rank=None, backend="DENSE_REFERENCE"):
-    return SimpleNamespace(method=method, fdm_backend=backend,
+    from flexo_gradient_g3d import G3DMaterial
+    f = SimpleNamespace(theory="KL", material=G3DMaterial(100., .3, 0., 0., 0., 0.).for_shell("KL"))
+    return SimpleNamespace(method=method, fdm_backend=backend, problem=SimpleNamespace(functional=f),
                            mvi_settings=(None if rank is None else
                                          SimpleNamespace(rank=rank)))
 
@@ -21,7 +23,7 @@ def test_mvi_dispatch_never_calls_mkr(monkeypatch):
     called = []
     def mvi(*a, **kw):
         called.append("MVI")
-        return {"method": "MVI", "rank": 3,
+        return {"method": "MVI", "rank": 3, "theory": "KL",
                 "mvi_modal_algorithm":
                     "fixed_rank_constrained_variational_YX_stationarity",
                 "classical_unrestricted_mvi": True,
@@ -46,7 +48,7 @@ def test_mkr_dispatch_never_calls_mvi(monkeypatch):
                         lambda *a, **kw: pytest.fail("MVI executed for MKR"))
     monkeypatch.setattr(cylinder_modal_mkr, "solve_modal_mkr",
                         lambda *a, **kw: {
-                            "method": "FDM",
+                            "method": "FDM", "theory": "KL",
                             "modal_solver_branch": "MKR_FULL_SPACE"})
     result = solve_modal_case({"modal": {}})
     assert result["modal_solver_branch"] == "MKR_FULL_SPACE"
@@ -90,3 +92,26 @@ def test_shared_physical_tangent_does_not_import_numerical_mvi():
     assert physics._LocalMechanicalTangent is not None
     assert "from cylinder_modal_mvi import _LocalMechanicalTangent" not in Path(full.__file__).read_text()
     assert "from cylinder_modal_linear_physics import _LocalMechanicalTangent" in Path(full.__file__).read_text()
+
+
+@pytest.mark.parametrize("method", ["FDM", "MVI"])
+def test_reject_same_size_wrong_model(monkeypatch, method):
+    import cylinder_modal_reference as dispatch
+    import cylinder_modal_mkr, cylinder_modal_mvi
+    prepared = _prepared(method, rank=3 if method == "MVI" else None)
+    f = prepared.problem.functional
+    from flexo_gradient_g3d import G3DMaterial
+    f.theory = "FSDT"
+    f.material = G3DMaterial(100., .3, 0., 0., 0., 0.).for_shell("FSDT")
+    monkeypatch.setattr(dispatch, "_modal_spec", lambda *a, **kw: (prepared, 7850., 1))
+    if method == "FDM":
+        monkeypatch.setattr(cylinder_modal_mkr, "solve_modal_mkr", lambda *a, **kw: {
+            "method": "FDM", "theory": "REDDY", "modal_solver_branch": "MKR_FULL_SPACE"})
+    else:
+        monkeypatch.setattr(cylinder_modal_mvi, "solve_modal_mvi", lambda *a, **kw: {
+            "method": "MVI", "theory": "REDDY", "rank": 3,
+            "mvi_modal_algorithm": "fixed_rank_constrained_variational_YX_stationarity",
+            "classical_unrestricted_mvi": True, "harmonic_sector_restriction": False,
+            "mvi_sweeps": [2]})
+    with pytest.raises(ValueError, match="THEORY_CROSSCONTAMINATION"):
+        solve_modal_case({"modal": {}})

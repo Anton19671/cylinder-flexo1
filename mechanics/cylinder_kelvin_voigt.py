@@ -100,10 +100,7 @@ def viscous_stress_and_power(strain_rate6, material, eta_s):
     e=np.asarray(strain_rate6,float)
     if e.shape!=(6,) or not np.isfinite(e).all():
         raise ValueError("finite six-component Green-Lagrange rate required")
-    lam,G=material.lame_lambda,material.shear_modulus
-    sigma=np.empty(6)
-    sigma[:3]=eta*(lam*float(np.sum(e[:3]))+2*G*e[:3])
-    sigma[3:]=eta*G*e[3:]
+    sigma=eta*material.classical_stress(e)
     power=float(np.dot(sigma,e))
     if not math.isfinite(power):
         raise ValueError("nonfinite Kelvin-Voigt dissipation")
@@ -143,6 +140,7 @@ def kelvin_voigt_thickness_weak(qjets, vjets, material, *, theory,
     if not isinstance(material,G3DMaterial):
         raise TypeError("G3DMaterial required")
     theory=str(theory).upper()
+    material=material.for_shell(theory)
     if theory.startswith("CUF_TE") and theory[-1] in "1234":
         names=_CUF_FIELDS
         ncoef=qjets.te_order+1

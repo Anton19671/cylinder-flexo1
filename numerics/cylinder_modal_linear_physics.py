@@ -20,6 +20,9 @@ def _kl_linear_local_tangent(functional):
         _kl_small_virtual_F_library, _variation, gauss_thickness)
     from flexo_gradient_g3d import covariant_strain_gradients, enthalpy_derivatives
 
+    material = functional.material.for_shell("KL")
+    if getattr(functional, "theory", "KL") != "KL":
+        raise ValueError("MODAL_KL_TANGENT_THEORY_MISMATCH")
     radius, thickness = functional.R, functional.h
     local = np.zeros((30, 30))
     identity = np.eye(3)
@@ -38,7 +41,7 @@ def _kl_linear_local_tangent(functional):
                 strain, *derivs, radius_m=radius, z_m=z)
         for j in range(30):
             stress, higher_stress, _ = enthalpy_derivatives(
-                strains[j], gradients[j], np.zeros(3), functional.material)
+                strains[j], gradients[j], np.zeros(3), material)
             local[:, j] += weight * (1. + z / radius) * (
                 strains @ stress +
                 np.einsum("ijk,jk->i", gradients, higher_stress))

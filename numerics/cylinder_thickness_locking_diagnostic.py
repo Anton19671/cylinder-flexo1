@@ -13,7 +13,7 @@ _LOW_ORDER = frozenset(("KL", "FSDT", "REDDY", "CUF_TE1"))
 _ALL = _LOW_ORDER | frozenset(("CUF_TE2", "CUF_TE3", "CUF_TE4"))
 
 
-def thickness_locking_diagnostic(theory, poisson):
+def thickness_locking_diagnostic(theory, poisson, constitutive_law="FULL_3D"):
     """Return a report-only warning; never alter physical field equations."""
     name = str(theory).upper()
     if name not in _ALL:
@@ -23,6 +23,18 @@ def thickness_locking_diagnostic(theory, poisson):
     nu = float(poisson)
     if not math.isfinite(nu) or not -1. < nu < .5:
         raise ValueError("Poisson ratio must satisfy -1 < nu < 0.5")
+    if constitutive_law not in ("FULL_3D", "SHELL_PLANE_STRESS"):
+        raise ValueError("unknown constitutive law")
+    if constitutive_law == "SHELL_PLANE_STRESS":
+        if name not in ("KL", "FSDT", "REDDY"):
+            raise ValueError("plane-stress shell diagnostic theory mismatch")
+        return {"constitutive_law": constitutive_law,
+                "plane_stress_reduction_applied": True,
+                "thickness_locking": "NOT_ESTABLISHED",
+                "flat_limit_pure_bending_energy_ratio": 1.,
+                "assessment": "CLASSICAL_POISSON_CONSTRAINT_REMOVED",
+                "warning": "Other locking and coupled-physics accuracy are not certified.",
+                "quantitative_bending_validation_complete": False}
     restricted = name in _LOW_ORDER
     ratio = ((1. - nu)**2 / (1. - 2.*nu)) if restricted else None
     return {

@@ -42,6 +42,9 @@ def run(theory, grid):
     try:
         print(f"[RAWAT-GRID] START {theory} {grid}x{grid}",flush=True)
         result=solve_modal_case(case)
+        if result["theory"] != theory or result["method"] != "FDM":
+            raise ValueError("RAWAT_MODEL_OR_METHOD_MISMATCH")
+        report["constitutive_law"]=result["constitutive_law"]
         freq=np.asarray(result["frequencies_hz"],float)
         modes=np.asarray(result["mechanical_modes"],float)
         if len(freq)!=10 or len(modes)!=10 or not np.isfinite(freq).all() or not np.isfinite(modes).all():

@@ -328,7 +328,7 @@ class CylinderFunctional:
                  geometry_model="GREEN_LAGRANGE"):
         self.theory,self.n_mechanical,self.n_derivatives=_theory_shape(theory)
         if not isinstance(material,G3DMaterial):raise TypeError("material must be G3DMaterial")
-        self.material=material
+        self.material=material.for_shell(self.theory)
         self.geometry_model=normalized_model(geometry_model)
         self.R=float(radius_m)
         self.h=float(thickness_m)

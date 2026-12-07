@@ -29,7 +29,7 @@ import cuf_g3d_weak as cuf
 import cylinder_modal_linear_physics as linear_physics
 from cylinder_modal_reference import solve_modal_case
 from modal_cammalleri_plane_stress_diagnostic import (
-    plane_stress_local_tangent, reduced_plane_stress_matrix,
+    plane_stress_local_tangent, reduced_plane_stress_matrix, legacy_3d_local_tangent,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,7 +74,13 @@ def cuf_reduced_energy(strain6, gradient6x3, electric3, material):
 @contextmanager
 def diagnostic_law(theory, variant):
     if variant == "production_3d":
-        yield
+        # Historical key for the old 3D law, not current classical production.
+        if theory == "KL":
+            linear_physics._kl_linear_local_tangent = legacy_3d_local_tangent
+        try:
+            yield
+        finally:
+            linear_physics._kl_linear_local_tangent = ORIGINAL_KL_TANGENT
         return
     if variant != "plane_stress_schur":
         raise ValueError("UNKNOWN_CONSTITUTIVE_VARIANT")

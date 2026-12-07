@@ -245,6 +245,7 @@ def thickness_enthalpy(jets: CUFSurfaceJets, material: G3DMaterial, *,
                         radius_m, thickness_m, n_gauss=12,
                         geometry_model="GREEN_LAGRANGE"):
     """H-weighted integrated electric enthalpy per mid-surface area (eq. 42)."""
+    material = material.for_shell(f"CUF_TE{jets.te_order}")
     R,h = _geometry(radius_m,thickness_m)
     zs, ws = gauss_thickness(h,n_gauss)
     value = 0.0
@@ -348,6 +349,7 @@ def thickness_weak_coefficients(jets: CUFSurfaceJets, material: G3DMaterial, *,
     surface weak residuals, boundary traces, Newton, time marching, MVI and MKR
     is a later stage and is intentionally NOT dispatched here.
     """
+    material = material.for_shell(f"CUF_TE{jets.te_order}")
     R,h = _geometry(radius_m,thickness_m)
     zs,ws = gauss_thickness(h,n_gauss)
     coeff = np.zeros((3,jets.te_order+1,6),float)

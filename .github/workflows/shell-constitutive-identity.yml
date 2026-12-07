@@ -1,0 +1,62 @@
+name: Shell constitutive and branch identity gate
+on:
+  push:
+    branches:
+      - audit/shell-constitutive-identity-20261207
+      - main
+    paths:
+      - 'flexoelectric/**'
+      - 'mechanics/**'
+      - 'numerics/**'
+      - 'independent_mvi/**'
+      - 'independent_mkr/**'
+      - 'interface/**'
+      - 'tests/**'
+      - '.github/workflows/shell-constitutive-identity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MPLBACKEND: Agg
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.txt
+      - run: python -m compileall -q mechanics flexoelectric numerics independent_mvi independent_mkr interface ci tests
+      - name: Material, modal, method and coupled regression
+        run: |
+          python -c 'from cylinder_paths import activate; activate(); import pytest; raise SystemExit(pytest.main(["-q","tests/test_shell_constitutive_identity.py","tests/test_independent_shell_constitutive.py","tests/test_modal_cammalleri_plane_stress_diagnostic.py","tests/test_modal_kl_exact_tangent.py","tests/test_modal_mvi_mkr_branch_isolation.py","tests/test_flexo_gradient_g3d.py","tests/test_cuf_g3d_weak.py","tests/test_director_batched_gateaux.py","tests/test_kelvin_voigt_all_theories.py","tests/test_thickness_locking_audit.py","tests/test_all_seven_flexo_gradient_nonzero.py"]))'
+  rawat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        theory: [KL, FSDT, REDDY, CUF_TE1, CUF_TE2, CUF_TE3, CUF_TE4]
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r requirements.txt
+      - name: Rawat benchmark (computed, not axial-mode certified)
+        run: PYTHONPATH=. python ci/modal_rawat_grid_theory_study.py ${{ matrix.theory }} 13
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rawat-identity-${{ matrix.theory }}
+          path: modal_rawat_*_report.json
+          if-no-files-found: warn

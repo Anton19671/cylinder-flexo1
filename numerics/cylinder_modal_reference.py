@@ -404,6 +404,9 @@ def _use_harmonic_mvi_spectrum(case, requested):
 def solve_modal_case(case, *, base_dir=None, progress_callback=None, detail_callback=None):
     """Dispatch ONLY to the chosen independent numerical modal branch."""
     prepared, density, requested = _modal_spec(case, base_dir=base_dir)
+    f = prepared.problem.functional
+    if f.material.shell_theory != f.theory:
+        raise ValueError("MODAL_CONSTITUTIVE_THEORY_MISMATCH")
     if prepared.method == "MVI":
         from cylinder_modal_mvi import solve_modal_mvi
         modal_options = case.get("modal") or {}
@@ -423,7 +426,10 @@ def solve_modal_case(case, *, base_dir=None, progress_callback=None, detail_call
                 or "mvi_sweeps" not in result
                 or result.get("fdm_backend") == "MATRIX_FREE_GMRES"):
             raise ValueError("MODAL_MVI_RESULT_METHOD_CROSSCONTAMINATION")
+        if result.get("theory") != f.theory:
+            raise ValueError("MODAL_MVI_RESULT_THEORY_CROSSCONTAMINATION")
         result["modal_solver_branch"] = "MVI_FIXED_RANK_YX"
+        result["constitutive_law"] = f.material.constitutive_law
         return result
     if prepared.method == "FDM":
         from cylinder_modal_mkr import solve_modal_mkr
@@ -431,8 +437,12 @@ def solve_modal_case(case, *, base_dir=None, progress_callback=None, detail_call
             prepared, density, requested, modal_options=case.get("modal"),
             progress_callback=progress_callback,
             detail_callback=detail_callback)
-        if result.get("modal_solver_branch") != "MKR_FULL_SPACE":
+        if (result.get("modal_solver_branch") != "MKR_FULL_SPACE"
+                or result.get("method") != "FDM" or "rank" in result):
             raise ValueError("MODAL_MKR_RESULT_METHOD_CROSSCONTAMINATION")
+        if result.get("theory") != f.theory:
+            raise ValueError("MODAL_MKR_RESULT_THEORY_CROSSCONTAMINATION")
+        result["constitutive_law"] = f.material.constitutive_law
         return result
     raise ValueError("MODAL_UNKNOWN_NUMERICAL_METHOD")
 
@@ -592,6 +602,7 @@ def run_modal_case(case, case_path):
                 "pure Fourier shell modes may have rank one even at MVI-8.")}
            if "rank" in result else {}),
         "scale_model": case["scale_model"], "material_model": "HOOKE",
+        "constitutive_law": result["constitutive_law"],
         "geometry_model": str(case["geometry_model"]).upper(),
         "status": "MODAL_COMPLETED", "converged": True,
         "accepted_steps": int(len(result["frequencies_hz"])),

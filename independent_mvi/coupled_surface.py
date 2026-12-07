@@ -185,7 +185,7 @@ class NativeCoupledMVISurface:
         else:
             self._floating_moments=None
         self.theory=theory
-        self.material=material
+        self.material=material.for_shell(self.theory)
         self.grid=grid
         self.thickness_m=h
         self.geometry_model=normalized_model(geometry_model)
@@ -212,7 +212,7 @@ class NativeCoupledMVISurface:
         else:
             from cylinder_kl_g3d_weak import KLSurfaceJets,thickness_weak_coefficients
             self._jet_type=KLSurfaceJets
-        self._local=partial(thickness_weak_coefficients,material=material,**params)
+        self._local=partial(thickness_weak_coefficients,material=self.material,**params)
         self.mechanical_end_work=None
         self.kl_face_load=None
 
