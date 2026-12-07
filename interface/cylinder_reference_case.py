@@ -6,6 +6,9 @@ import copy
 import csv
 import json
 import os
+import time
+from cylinder_export_core import (initialize_run, start_timing, record_solve_time,
+    record_recovery_time, write_metadata)
 import numpy as np
 
 from cylinder_functional_assembly import (CylinderFunctional,
@@ -538,6 +541,7 @@ def run_reference_case(case,case_path):
     if out.exists() and any(out.iterdir()):raise ValueError("OUTPUT_DIR_NOT_EMPTY: reference results must not be mixed")
     out.mkdir(parents=True,exist_ok=True)
     _write_json(out/"REFERENCE_CASE.json",case)
+    initialize_run(out,case)
     summary={"solver_backend":BACKEND,"experimental":True,"calculation_kind":"STATIC",
              "method":prepared.method,"theory":prepared.problem.functional.theory,
              "geometry_model":case["geometry_model"],"material_model":"HOOKE",
@@ -548,6 +552,7 @@ def run_reference_case(case,case_path):
              "steps":[],"mesh_convergence_verified":False}
     functional=prepared.problem.functional
     postprocess=_postprocess_options(case)
+    start_timing(summary)
     summary['constitutive_law']=functional.material.constitutive_law
     summary['shell_formulation']=functional.shell_formulation
     if functional.classical_koiter:
@@ -585,9 +590,12 @@ def run_reference_case(case,case_path):
             extra=({} if prepared.method=="FDM" else
                    {"mvi_settings":prepared.mvi_settings,
                     "previous_mvi_result":previous_mvi_result})
+            solve_started=time.perf_counter()
             result=solve(prepared.problem,q,p,dead_load=factor*prepared.dead_load,
                 free_charge=None if prepared.free_charge is None else factor*prepared.free_charge,
                 settings=prepared.settings,on_iteration=report,**extra)
+            step_solve_wall_s=record_solve_time(out,summary,solve_started,index)
+            recovery_started=time.perf_counter()
             state_name=f"REFERENCE_STEP_{index:04d}.npz" if result.converged else "REFERENCE_FAILED_ITERATE.npz"
             temp=out/(state_name+".tmp")
             arrays={"mechanical":result.mechanical,"full_residual":result.full_residual,
@@ -609,6 +617,7 @@ def run_reference_case(case,case_path):
                 electric_induction_scale_c_per_m2=postprocess[
                     "electric_induction_scale_c_per_m2"])
             arrays.update(face_arrays)
+            step_recovery_wall_s=record_recovery_time(summary,recovery_started)
             with temp.open("wb") as stream:np.savez_compressed(stream,**arrays)
             os.replace(temp,out/state_name)
             history_name=f"REFERENCE_{'MVI' if prepared.method=='MVI' else 'NEWTON'}_{index:04d}.json"
@@ -642,6 +651,8 @@ def run_reference_case(case,case_path):
                                                 else "COLD_START"))
             radial=2*(int(functional.theory[-1])+1) if functional.theory.startswith("CUF_") else 2
             step["w_middle_abs_max_m"]=float(np.max(abs(result.mechanical[radial])))
+            step["solver_wall_s"]=step_solve_wall_s
+            step["field_recovery_wall_s"]=step_recovery_wall_s
             summary["steps"].append(step)
             summary["status"]=result.status
             if result.converged:
@@ -657,6 +668,7 @@ def run_reference_case(case,case_path):
             _write_json(out/"FINAL_RUN_SUMMARY.json",summary)
             if not result.converged:break
     finally:progress.reset()
+    write_metadata(out,summary,case)
     return summary
 
 
@@ -670,6 +682,7 @@ def run_reference_dynamic_case(case,case_path,*,prepared=None):
     if out.exists() and any(out.iterdir()):raise ValueError("OUTPUT_DIR_NOT_EMPTY: reference results must not be mixed")
     out.mkdir(parents=True,exist_ok=True)
     _write_json(out/"REFERENCE_CASE.json",case)
+    initialize_run(out,case)
     dyn=prepared.dynamics;newmark=dyn.settings;f=prepared.problem.functional
     postprocess=_postprocess_options(case)
     summary={"solver_backend":BACKEND,"experimental":True,"calculation_kind":"DYNAMIC",
@@ -692,6 +705,7 @@ def run_reference_dynamic_case(case,case_path,*,prepared=None):
         "damping":{"kind":"MASS_PROPORTIONAL" if dyn.mass_damping_rate_per_s else "NONE",
                    "mass_damping_rate_per_s":dyn.mass_damping_rate_per_s},
         "convergence_meaning":"full admissible effective Newmark residual"}
+    start_timing(summary)
     summary['constitutive_law']=f.material.constitutive_law
     summary['shell_formulation']=f.shell_formulation
     if f.classical_koiter:
@@ -770,6 +784,7 @@ def run_reference_dynamic_case(case,case_path,*,prepared=None):
             extra=({} if prepared.method=="FDM" else
                    {"mvi_settings":prepared.mvi_settings,
                     "previous_mvi_result":previous_mvi_result})
+            solve_started=time.perf_counter()
             result=solve(prepared.problem,q,p,q_predictor=q_predictor,
                 velocity_predictor=velocity_predictor,time_s=time_s,dt_s=newmark.dt_s,
                 beta=newmark.beta,gamma=newmark.gamma,density_kg_m3=dyn.density_kg_m3,
@@ -778,6 +793,8 @@ def run_reference_dynamic_case(case,case_path,*,prepared=None):
                 dead_load=factor*prepared.dead_load,
                 free_charge=None if prepared.free_charge is None else factor*prepared.free_charge,
                 settings=prepared.settings,on_iteration=report,**extra)
+            step_solve_wall_s=record_solve_time(out,summary,solve_started,index)
+            recovery_started=time.perf_counter()
             # Reject a spatial or full-Newmark-residual failure BEFORE writing
             # the accepted-state name, updating history, or changing q/v/a.
             accepted,gate_status=effective_step_acceptance(
@@ -835,6 +852,7 @@ def run_reference_dynamic_case(case,case_path,*,prepared=None):
                 electric_induction_scale_c_per_m2=postprocess[
                     "electric_induction_scale_c_per_m2"])
             arrays.update(face_arrays)
+            step_recovery_wall_s=record_recovery_time(summary,recovery_started)
             with temp.open("wb") as stream:np.savez_compressed(stream,**arrays)
             os.replace(temp,out/state_name)
             history_name=f"REFERENCE_DYNAMIC_{prepared.method}_{index:04d}.json"
@@ -878,6 +896,8 @@ def run_reference_dynamic_case(case,case_path,*,prepared=None):
             if not accepted and gate_status in ("MOVING_MECHANICAL_BC_INCONSISTENT",
                                                  "NEWMARK_KINEMATICS_DRIFT"):
                 step["kinematic_or_boundary_error"]=trace_failure
+            step["solver_wall_s"]=step_solve_wall_s
+            step["field_recovery_wall_s"]=step_recovery_wall_s
             summary["steps"].append(step)
             summary["status"]=step["status"]
             _write_dynamic_history(out/"REFERENCE_DYNAMIC_HISTORY.csv",summary["steps"])
@@ -897,6 +917,7 @@ def run_reference_dynamic_case(case,case_path,*,prepared=None):
     finally:progress.reset()
     # Export after the accepted Newmark states and final summary have been
     # persisted. This is strictly postprocessing: never change solver success.
+    analytics_started=time.perf_counter()
     analytics=postprocess["dynamic_analytics"]
     if not analytics["enabled"]:
         summary["dynamic_analytics"]={"status":"DISABLED"}
@@ -919,7 +940,9 @@ def run_reference_dynamic_case(case,case_path,*,prepared=None):
             summary["dynamic_analytics"]={
                 "status":"EXPORT_FAILED","error_type":type(exc).__name__,
                 "message":str(exc)}
+    summary["dynamic_analytics_wall_s"]=time.perf_counter()-analytics_started
     _write_json(out/"FINAL_RUN_SUMMARY.json",summary)
+    write_metadata(out,summary,case)
     return summary
 
 

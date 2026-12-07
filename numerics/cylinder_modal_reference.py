@@ -16,6 +16,8 @@ import copy
 import json
 import os
 import time
+from cylinder_export_core import (initialize_run, solver_version, atomic_json,
+    write_metadata)
 from pathlib import Path
 
 import numpy as np
@@ -493,6 +495,7 @@ def run_modal_case(case, case_path):
         if new_grid.get("operator_scheme") != old_grid.get("operator_scheme"):
             print("MODAL GRID: operator scheme normalized for modal stability", flush=True)
     path = Path(case_path).expanduser().resolve()
+    version=solver_version()
     started=time.monotonic()
     print('MODAL PREPARE: checking geometry and boundary conditions',flush=True)
     prepare_modal_case(case, base_dir=path.parent)
@@ -504,19 +507,42 @@ def run_modal_case(case, case_path):
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError("OUTPUT_DIR_NOT_EMPTY: MODAL results must be separate")
 
+    out.mkdir(parents=True, exist_ok=True)
+    initialize_run(out,case)
+    atomic_json(out / "REFERENCE_CASE.json",case)
+    prepare_wall_s=time.monotonic()-started
+    mode_finished={}
+    events_path=out / "LOGS" / "MODAL_EVENTS.jsonl"
+
     def report(current, total):
         print(f"MODAL STEP {current}/{total} elapsed_s={time.monotonic()-started:.3f}",flush=True)
 
     def details(**event):
         # Real solver stages, including all MVI X/Y substeps and K/M columns.
         event["elapsed_s"]=round(time.monotonic()-started,3)
-        print("MODAL_EVENT "+json.dumps(event,ensure_ascii=False,allow_nan=False),flush=True)
+        encoded=json.dumps(event,ensure_ascii=False,allow_nan=False)
+        print("MODAL_EVENT "+encoded,flush=True)
+        stage=event.get("stage","")
+        if stage in ("MVI_MODE_DONE","MVI_SWEEP_DONE","MVI_VARIATIONAL_CHECK",
+                     "MVI_CANDIDATE_START","MVI_CANDIDATE_SELECTED",
+                     "MVI_CANDIDATE_CONVERGED","MVI_CANDIDATE_REJECTED",
+                     "FDM_MODE_DONE"):
+            with events_path.open("a",encoding="utf-8") as stream:
+                stream.write(encoded+"\n")
+        if stage=="MVI_MODE_DONE":
+            mode_finished[int(event["mode"])]=time.monotonic()-solve_started
 
     print("MODAL ASSEMBLY START",flush=True)
+    solve_started=time.monotonic()
     result = solve_modal_case(case,base_dir=path.parent,
                               progress_callback=report,detail_callback=details)
-    print(f"MODAL SOLVE DONE elapsed_s={time.monotonic()-started:.3f}",flush=True)
-    out.mkdir(parents=True, exist_ok=True)
+    modal_solve_wall_s=time.monotonic()-solve_started
+    print(f"MODAL SOLVE DONE elapsed_s={modal_solve_wall_s:.3f}",flush=True)
+    atomic_json(out / "LOGS" / "SOLVER_TIMING.json", {
+        **version,"solver_wall_s":modal_solve_wall_s,
+        "prepare_wall_s":prepare_wall_s,
+        "solver_time_scope":"modal_solve_call_excluding_saved_field_and_excel_export"})
+    postprocess_started=time.monotonic()
     from cylinder_modal_harmonic_catalog import (
         CATALOG_FILE, CATALOG_COLUMNS,
         harmonic_family_catalog, write_harmonic_family_catalog)
@@ -544,6 +570,10 @@ def run_modal_case(case, case_path):
         if result.get("method") == "MVI" else None)
     summary = {
         "solver_backend": BACKEND, "calculation_kind": "MODAL",
+        **version, "solver_wall_s": modal_solve_wall_s,
+        "modal_solve_wall_s":modal_solve_wall_s,"prepare_wall_s":prepare_wall_s,
+        "solver_time_scope":"modal_solve_call_excluding_saved_field_and_excel_export",
+        "global_spectrum_completeness_verified":bool(result.get("global_spectrum_completeness_verified",False)),
         "requested_operator_scheme": (original_case.get("mvi_grid" if original_case.get("method") == "MVI" else "fdm_grid") or {}).get("operator_scheme"),
         "effective_operator_scheme": (case.get("mvi_grid" if case.get("method") == "MVI" else "fdm_grid") or {}).get("operator_scheme"),
         "method": result.get("method", "FDM"),
@@ -610,6 +640,16 @@ def run_modal_case(case, case_path):
         "units": {"frequency": "Hz", "omega": "rad/s", "geometry": "m",
                   "density": "kg/m3", "material": "Pa"},
     }
+    # Sequential MVI discovery timings are mapped back to frequency-sorted modes.
+    # FDM solves a collective eigenproblem; no fabricated per-mode timings.
+    discovery=result.get("mode_discovery_indices")
+    if discovery and all(i in mode_finished for i in discovery):
+        durations={i:mode_finished[i]-mode_finished.get(i-1,0.) for i in discovery}
+        summary["mode_wall_time_s"]=[durations[i] for i in discovery]
+        summary["mode_time_scope"]="sequential_discovery_including_candidate_search; first includes assembly"
+    summary["modal_events_file"]="LOGS/MODAL_EVENTS.jsonl" if events_path.is_file() else None
+    atomic_json(out / "FINAL_RUN_SUMMARY.json",summary)
+    write_metadata(out,summary,case)
     # Human-readable tables for frequencies, parameters and all modal fields.
     from cylinder_excel_tables import LabeledWorkbook, write_labeled_table
     with LabeledWorkbook(str(out / "00_МОДАЛЬНЫЙ_АНАЛИЗ_ЧАСТОТЫ_ФОРМЫ.xlsx")) as wb:
@@ -698,10 +738,9 @@ def run_modal_case(case, case_path):
                             yield (k+1,ix,js,*map(float,result["electrical_modes"][k,:,ix,js]))
             write_labeled_table(wb,"ELECTRIC_MODES",
                 ("mode","ix","js",*(f"phi{i}_v" for i in range(npot))),electric_rows())
-    (out / "REFERENCE_CASE.json").write_text(
-        json.dumps(case, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    (out / "FINAL_RUN_SUMMARY.json").write_text(
-        json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    summary["initial_postprocess_wall_s"]=time.monotonic()-postprocess_started
+    atomic_json(out / "FINAL_RUN_SUMMARY.json",summary)
+    write_metadata(out,summary,case)
     return summary
 
 

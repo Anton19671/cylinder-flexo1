@@ -8,6 +8,9 @@ from __future__ import annotations
 import csv
 import json
 import os
+import time
+from cylinder_export_core import (initialize_run, start_timing, record_solve_time,
+    write_metadata, layout)
 from pathlib import Path
 import numpy as np
 from cylinder_bathe_mvi import BATHE_GAMMA,solve_bathe_variational_step
@@ -119,6 +122,9 @@ def run_bathe_case(case,case_path,*,prepared=None,max_new_steps=None):
     out.mkdir(parents=True,exist_ok=True)
     if not existing:
         _json(out/"REFERENCE_CASE.json",case)
+        initialize_run(out,case)
+    else:
+        layout(out)
     f=prepared.problem.functional
     q=prepared.mechanical.copy()
     p=None if prepared.electrical is None else prepared.electrical.copy()
@@ -168,8 +174,8 @@ def run_bathe_case(case,case_path,*,prepared=None,max_new_steps=None):
         q,p,v,a=state
         if debug_restart:
             prev=None
-    else:
-        _json(out/"FINAL_RUN_SUMMARY.json",summary)
+    start_timing(summary,resumed=existing)
+    _json(out/"FINAL_RUN_SUMMARY.json",summary)
     last_step=(settings.n_steps if max_new_steps is None else
                min(settings.n_steps,start_step+max_new_steps-1))
     for i in range(start_step,last_step+1):
@@ -179,6 +185,7 @@ def run_bathe_case(case,case_path,*,prepared=None,max_new_steps=None):
             return factor*prepared.dead_load,(
                 None if prepared.free_charge is None else factor*prepared.free_charge)
         try:
+            solve_started=time.perf_counter()
             result=solve_bathe_variational_step(
                 prepared.problem,q,p,v,a,time_s=t0,h=settings.dt_s,
                 density_kg_m3=dyn.density_kg_m3,loads_at=loads,
@@ -186,6 +193,7 @@ def run_bathe_case(case,case_path,*,prepared=None,max_new_steps=None):
                 fdm_backend=prepared.fdm_backend,
                 mvi_settings=prepared.mvi_settings,
                 previous_mvi_result=(None if debug_restart else prev))
+            step_solve_wall_s=record_solve_time(out,summary,solve_started,i)
             t1=t0+BATHE_GAMMA*settings.dt_s
             t2=t0+settings.dt_s
             if abs(result.time_first_s-t1)>1e-12 or abs(result.time_final_s-t2)>1e-12:
@@ -227,6 +235,7 @@ def run_bathe_case(case,case_path,*,prepared=None,max_new_steps=None):
                 "w_middle_abs_max_m":float(np.max(abs(final.mechanical[radial]))),
                 "velocity_abs_max_m_per_s":float(np.max(abs(final.velocity))),
                 "acceleration_abs_max_m_per_s2":float(np.max(abs(final.acceleration)))}
+            entry["solver_wall_s"]=step_solve_wall_s
             all_history.append(entry)
             summary["steps"].append(entry)
             q,p,v,a=final.mechanical,final.electrical,final.velocity,final.acceleration
@@ -258,6 +267,7 @@ def run_bathe_case(case,case_path,*,prepared=None,max_new_steps=None):
     if max_new_steps is not None:
         print("BATHE_ACCEPTED_CHECKPOINT",summary["accepted_steps"],
               "of",settings.n_steps,"complete",summary["converged"],flush=True)
+    write_metadata(out,summary)
     return summary
 
 __all__=("run_bathe_case",)

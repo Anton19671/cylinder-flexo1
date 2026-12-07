@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import json
 import sys
+import time
 from pathlib import Path
 
 # This file is launched directly by the Tk GUI, not as a package module.
@@ -23,6 +24,8 @@ from cylinder_paths import activate as _activate_paths
 _activate_paths()
 
 import numpy as np
+from cylinder_export_core import (layout, load_case, write_metadata,
+    index_saved_artifacts, write_benchmark)
 
 
 def _summary(root):
@@ -173,7 +176,11 @@ def _physical(root, summary, kind, dest, mode):
                    title=f"{kind} STEP {step}, {field}, z={z[iz]:.6g} m")
             fig.tight_layout()
             safe_name = field.replace("/", "_").replace("(", "").replace(")", "")
-            fig.savefig(dest / f"STEP_{step:04d}_{safe_name}.png", dpi=160)
+            image_dir=root / "IMAGES" / mode
+            image_dir.mkdir(parents=True,exist_ok=True)
+            stem=image_dir / f"STEP_{step:04d}_{safe_name}"
+            fig.savefig(stem.with_suffix(".png"), dpi=160)
+            fig.savefig(stem.with_suffix(".svg"))
             plt.close(fig)
 
 
@@ -223,25 +230,37 @@ def export(root, mode):
     mode = str(mode).upper()
     if mode == "QUICK":
         target = _quick(root, summary, kind)
-    elif mode in ("FAST", "STANDARD", "FULL"):
-        target = root / "EXPORT" / mode
+    elif mode in ("FAST", "STANDARD", "FULL", "BENCHMARK"):
+        started=time.perf_counter()
+        layout(root)
+        target = root / "EXCEL" / mode
         target.mkdir(parents=True, exist_ok=True)
         _write_info(target, summary, kind)
-        if kind == "MODAL":
-            _modal(root, summary, target, mode)
-        else:
-            _physical(root, summary, kind, target, mode)
+        if mode != "BENCHMARK":
+            if kind == "MODAL":
+                _modal(root, summary, target, mode)
+            else:
+                _physical(root, summary, kind, target, mode)
     else:
         raise ValueError(f"Unknown export mode: {mode}")
     # Never announce success unless the promised files actually exist.
     if kind == "MODAL" and mode == "FULL":
         from cylinder_modal_full_export import CHARACTERISTICS_XLSX, FIELDS_XLSX
         from cylinder_modal_student_export import EXTRA_WORKBOOKS
-        required = (root / CHARACTERISTICS_XLSX, root / FIELDS_XLSX,
-                    *(root / item for item in EXTRA_WORKBOOKS))
+        excel=root / "EXCEL"
+        required = (excel / CHARACTERISTICS_XLSX, excel / FIELDS_XLSX,
+                    *(excel / item for item in EXTRA_WORKBOOKS))
         missing = [str(p) for p in required if not p.is_file()]
         if missing:
             raise RuntimeError("MODAL_FULL_EXPORT_INCOMPLETE: " + "; ".join(missing))
+    if mode != "QUICK":
+        case=load_case(root)
+        report=write_metadata(root,summary,case,export_mode=mode,
+                              export_payload_wall_s=time.perf_counter()-started)
+        write_benchmark(root,report,case)
+        index_saved_artifacts(root)
+        if mode=="BENCHMARK":
+            target=root / "BENCHMARK.xlsx"
     print(f"REFERENCE EXPORT {kind} {mode} SAVED: {target}", flush=True)
     return target
 
@@ -249,7 +268,7 @@ def export(root, mode):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) != 2:
-        raise ValueError("Usage: cylinder_reference_export.py OUTPUT_DIR FAST|STANDARD|FULL|QUICK")
+        raise ValueError("Usage: cylinder_reference_export.py OUTPUT_DIR FAST|STANDARD|FULL|BENCHMARK|QUICK")
     export(argv[0], argv[1])
     return 0
 

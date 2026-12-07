@@ -19,7 +19,7 @@ MAPS_FILE = "04_МОДАЛЬНЫЕ_ПОЛЯ_КАРТЫ_2D.xlsx"
 SECTIONS_FILE = "05_МОДАЛЬНЫЕ_СЕЧЕНИЯ_И_ПРОФИЛИ.xlsx"
 ENERGY_FILE = "06_МОДАЛЬНЫЕ_ЭНЕРГИЯ_ЭКСТРЕМУМЫ.xlsx"
 NODES_FILE = "07_МОДАЛЬНЫЕ_УЗЛОВЫЕ_ЛИНИИ.xlsx"
-COMPARE_FILE = "08_СРАВНЕНИЕ_МВИ_МКР_ШАБЛОН.xlsx"
+COMPARE_FILE = "08_СРАВНЕНИЕ_МВИ_FDM_ШАБЛОН.xlsx"
 HARMONICS_FILE = "09_МОДАЛЬНЫЕ_ОКРУЖНЫЕ_ГАРМОНИКИ.xlsx"
 EXTRA_WORKBOOKS = (XYZ_FILE, MAPS_FILE, SECTIONS_FILE,
                    ENERGY_FILE, NODES_FILE, COMPARE_FILE, HARMONICS_FILE)
@@ -329,16 +329,16 @@ def export_comparison_template(root,frequency,method,summary):
         inputfmt=book.add_format({"font_color":"#0000FF","num_format":"0.00000000"})
         number=book.add_format({"num_format":"0.00000000"})
         percentage=book.add_format({"num_format":"0.0000"})
-        sheet=book.add_worksheet("ЧАСТОТЫ_МВИ_МКР")
+        sheet=book.add_worksheet("ЧАСТОТЫ_МВИ_FDM")
         sheet.freeze_panes(1,1)
         sheet.hide_gridlines(2)
         sheet.set_column(0,0,12)
         sheet.set_column(1,3,25)
         sheet.set_column(4,4,23)
         sheet.set_column(5,6,22)
-        sheet.write_row(0,0,("Форма","f_МВИ, Гц","f_МКР, Гц",
-                             "(МВИ-МКР)/МКР, %","|Δ|, %",
-                             "Источник МВИ","Источник МКР"),header)
+        sheet.write_row(0,0,("Форма","f_МВИ, Гц","f_FDM, Гц",
+                             "(МВИ-FDM)/FDM, %","|Δ|, %",
+                             "Источник МВИ","Источник FDM"),header)
         for idx,f in enumerate(frequency,1):
             j=idx
             sheet.write_number(j,0,idx)
@@ -349,7 +349,7 @@ def export_comparison_template(root,frequency,method,summary):
             else:
                 sheet.write_blank(j,1,None,inputfmt)
                 sheet.write_number(j,2,float(f),number)
-                sheet.write_string(j,6,"Текущий расчёт МКР")
+                sheet.write_string(j,6,"Текущий расчёт FDM")
             line=j+1
             sheet.write_formula(j,3,
                 f'=IF(OR(NOT(ISNUMBER(B{line})),NOT(ISNUMBER(C{line})),C{line}=0),"",100*(B{line}-C{line})/C{line})',
@@ -364,13 +364,13 @@ def export_comparison_template(root,frequency,method,summary):
             ("Для сравнения","Заполнить СИНИЕ пустые ячейки частотами другого метода"),
             ("Сопоставление","Одинаковая геометрия, материал, сетка, краевые условия и число мод"),
             ("Кратные формы","Сопоставлять с учётом независимости собственных форм, не только порядка частот"),
-            ("Разность","100*(f_МВИ - f_МКР)/f_МКР"),
+            ("Разность","100*(f_МВИ - f_FDM)/f_FDM"),
             ("Не подставлять","Не принимать частоты разных сеток/случаев за эталонные"),
         )
         for i,row in enumerate(info):note.write_row(i,0,row)
 
 
-def export_harmonics(root,x,theta,physical):
+def export_harmonics(root,x,theta,physical,*,catalog_root=None):
     rows=[]
     n=len(theta)
     for i,mode in enumerate(physical,1):
@@ -392,7 +392,7 @@ def export_harmonics(root,x,theta,physical):
             "harmonic_amplitude","phase_deg",
             "fourier_real","fourier_imag"),rows)
         from cylinder_modal_harmonic_catalog import CATALOG_FILE, CATALOG_COLUMNS
-        catalog_path = root / CATALOG_FILE
+        catalog_path = (root if catalog_root is None else Path(catalog_root)) / CATALOG_FILE
         if catalog_path.is_file():
             import csv
             with catalog_path.open(encoding="utf-8-sig", newline="") as stream:
@@ -412,9 +412,10 @@ def export_harmonics(root,x,theta,physical):
         ))
 
 
-def export_modal_student_data(root, summary, x, s, frequency, fields, physical):
+def export_modal_student_data(root, summary, x, s, frequency, fields, physical, *, destination=None):
     """Seven independent numeric books, ready for Excel/Python/Origin/MATLAB."""
     root=Path(root)
+    case_root=root
     frequency=np.asarray(frequency,float)
     fields=np.asarray(fields,float)
     x=np.asarray(x,float)
@@ -422,7 +423,9 @@ def export_modal_student_data(root, summary, x, s, frequency, fields, physical):
     radius=float(summary["R_m"]) if "R_m" in summary else None
     # Geometry is taken from the saved input CASE, never guessed from s max.
     import json
-    case=json.loads((root/"REFERENCE_CASE.json").read_text(encoding="utf-8"))
+    case=json.loads((case_root/"REFERENCE_CASE.json").read_text(encoding="utf-8"))
+    root=case_root if destination is None else Path(destination)
+    root.mkdir(parents=True,exist_ok=True)
     radius=float(case["geometry"]["R"])
     thickness=float(case["geometry"]["h"])
     theta=s/radius
@@ -438,7 +441,7 @@ def export_modal_student_data(root, summary, x, s, frequency, fields, physical):
     export_nodes(root,x,theta,physical)
     export_comparison_template(root,frequency,summary.get("method",""),
                                summary)
-    export_harmonics(root,x,theta,physical)
+    export_harmonics(root,x,theta,physical,catalog_root=case_root)
     guide = root / "00_ЧИТАТЬ_ПЕРЕД_ПОСТРОЕНИЕМ_ГРАФИКОВ.txt"
     guide.write_text(
         "MODAL DATA / ДАННЫЕ ДЛЯ ГРАФИКОВ\n"
@@ -448,7 +451,7 @@ def export_modal_student_data(root, summary, x, s, frequency, fields, physical):
         "04: готовые матрицы U/V/W по трем поверхностям для contour/surface.\n"
         "05: продольные, окружные сечения и профили по толщине.\n"
         "06: электромеханическая энтальпия и экстремумы; 07: точки узловых линий.\n"
-        "08: шаблон МВИ/МКР, пустые частоты другого метода НЕ являются результатами.\n"
+        "08: шаблон МВИ/FDM, пустые частоты другого метода НЕ являются результатами.\n"
         "09: амплитуды и фазы окружных гармоник.\n"
         "Собственные векторы массо-нормированы: это НЕ физические амплитуды.\n"
         "Декартовы координаты Xplot/Yplot/Zplot усилены только для наглядности.\n"

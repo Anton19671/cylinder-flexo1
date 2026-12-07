@@ -233,7 +233,7 @@ def _write_mode_workbooks(root, case, summary, x, theta, rows, physical,
             ("quadratic_enthalpy", "Second-order electromechanical enthalpy; not always positive strain energy"),
             ("axial_nodes", "Estimated sign changes at sampled axial nodes; coarse grids may miss lines"),
             ("circ_nodal_estimate", "2*n from circumferential harmonic; harmonic analysis of sampled grid"),
-            ("mvi_reference", "Never infer an MVI/MKR accuracy comparison from one run"),
+            ("mvi_reference", "Never infer an MVI/FDM accuracy comparison from one run"),
             ("solve_wall_s", summary.get("modal_solve_wall_s")),
         ))
     head = ("mode", "ix", "js", "x_m", "theta_rad", "z_m",
@@ -318,8 +318,10 @@ def _make_plots(dest, x, theta, radius, frequencies, diagnostics, physical):
 
 def export_modal_full(root, destination, summary, frequencies, fields, electrical,
                       x, s, diagnostics):
-    """Create physical FULL books in the RUN root, charts under EXPORT/FULL."""
+    """Create physical FULL books in EXCEL; source CASE remains in RUN root."""
     root, destination = Path(root), Path(destination)
+    excel = root / "EXCEL"
+    excel.mkdir(parents=True,exist_ok=True)
     case = json.loads((root / "REFERENCE_CASE.json").read_text(encoding="utf-8"))
     prepared, density, requested = _modal_spec(case,base_dir=root)
     modes = np.asarray(fields, float)
@@ -334,11 +336,12 @@ def export_modal_full(root, destination, summary, frequencies, fields, electrica
         prepared,density,modes,electric,frequencies,case,diagnostics)
     R = float(case["geometry"]["R"])
     theta = np.asarray(s,float) / R
-    names = _write_mode_workbooks(root,case,summary,x,theta,rows,physical,
+    names = _write_mode_workbooks(excel,case,summary,x,theta,rows,physical,
                                   grams,mac,participation,diagnostics["pairs"])
     # Numeric-first FULL: all data for Excel, Origin, MATLAB and Python.
     from cylinder_modal_student_export import export_modal_student_data
-    names.extend(export_modal_student_data(root,summary,x,s,frequencies,modes,physical))
+    names.extend(export_modal_student_data(root,summary,x,s,frequencies,modes,physical,
+                                           destination=excel))
     # Images remain optional presentation artifacts. Data books are authoritative.
     return {"workbooks": names, "plots": None, "modes": len(rows)}
 

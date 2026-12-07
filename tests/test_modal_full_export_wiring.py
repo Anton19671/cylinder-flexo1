@@ -47,10 +47,18 @@ def test_saved_modal_full_export_creates_tables_and_figures(tmp_path, monkeypatc
     monkeypatch.setattr(full, "_modal_spec", lambda case, base_dir: (None, 1., 1))
     monkeypatch.setattr(full, "_physical_mode_data", fake_physics)
     target = export(tmp_path,"FULL")
-    assert (tmp_path/CHARACTERISTICS_XLSX).is_file()
-    assert (tmp_path/FIELDS_XLSX).is_file()
+    excel=tmp_path/"EXCEL"
+    assert (excel/CHARACTERISTICS_XLSX).is_file()
+    assert (excel/FIELDS_XLSX).is_file()
     for filename in EXTRA_WORKBOOKS:
-        assert (tmp_path/filename).is_file(), filename
+        assert (excel/filename).is_file(), filename
+    assert not list(tmp_path.glob("0[1-9]_*.xlsx"))
+    assert (tmp_path/"BENCHMARK.xlsx").is_file()
+    assert (tmp_path/"CASE.json").is_file()
+    report=json.loads((tmp_path/"SUMMARY.json").read_text(encoding="utf-8"))
+    assert report["solver_wall_s"] is None and report["solver_git_sha"] is None
+    assert report["export_payload_wall_s"] >= 0
+    assert (tmp_path/"DATA"/"FILES.json").is_file()
     assert not list(target.rglob("*.png"))
 
 
