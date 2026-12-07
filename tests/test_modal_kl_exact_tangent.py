@@ -13,7 +13,14 @@ def test_thin_shell_linear_tangent_has_reciprocal_bending_coupling():
     # Entries 20,25 are tiny relative to the membrane terms, so a global
     # norm alone would conceal the loss of precision that broke Fourier modes.
     assert abs(tangent[20, 25] - tangent[25, 20]) < 1.e-9
-    assert abs(tangent[20, 25] - 65.8807430376) < 1.e-7
+    # Unit w and w_,ss give e_ss=1/(R H) and -z/H, respectively.
+    # Integrating their product with H dz gives
+    # R*log((R+h/2)/(R-h/2))-h. Use its stable power series.
+    ratio = f.h / (2. * f.R)
+    moment = 2. * f.R * sum(ratio**(2*k+1)/(2*k+1)
+                            for k in range(1, 8))
+    Q11 = material.young_pa / (1. - material.poisson**2)
+    assert abs(tangent[20, 25] - Q11*moment) < 1.e-7
 
     # Independently compare one column with the existing weak-force code;
     # the larger perturbation avoids F-I cancellation in this diagnostic.

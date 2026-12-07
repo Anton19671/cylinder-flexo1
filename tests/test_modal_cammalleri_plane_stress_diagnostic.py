@@ -102,3 +102,17 @@ def test_diagnostic_restores_production_tangent_on_exception(monkeypatch):
     with pytest.raises(RuntimeError,match="intentional-test-solver-failure"):
         diagnostic.run_case({"modal":{}},13,21,"plane_stress_diagnostic")
     assert modal_linear_physics._kl_linear_local_tangent is initial
+
+
+def test_legacy_and_reduced_bending_couplings_have_independent_exact_reference():
+    f = _functional()
+    ratio = f.h / (2. * f.R)
+    moment = 2. * f.R * sum(ratio**(2*k+1)/(2*k+1)
+                            for k in range(1, 8))
+    E, nu = f.material.young_pa, f.material.poisson
+    q11 = E / (1. - nu**2)
+    c11 = E * (1. - nu) / ((1. + nu) * (1. - 2. * nu))
+    reduced = _kl_linear_local_tangent(f)
+    legacy = diagnostic.legacy_3d_local_tangent(f)
+    np.testing.assert_allclose(reduced[20,25], q11*moment, rtol=2.e-9, atol=1.e-8)
+    np.testing.assert_allclose(legacy[20,25], c11*moment, rtol=2.e-9, atol=1.e-8)
