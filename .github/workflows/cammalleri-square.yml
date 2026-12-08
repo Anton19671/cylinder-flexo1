@@ -1,0 +1,38 @@
+name: Cammalleri square grids standard solver
+on:
+  push:
+    branches:
+      - benchmark/cammalleri-standard-20261208
+    paths:
+      - .github/workflows/cammalleri-square.yml
+permissions:
+  contents: read
+jobs:
+  solve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        theory: [KL, FSDT, REDDY, CUF_TE1, CUF_TE2, CUF_TE3, CUF_TE4]
+        grid: [21, 33, 41, 49, 59]
+        group: [FDM, MVI_LOW, MVI_HIGH]
+    env:
+      PYTHONPATH: .
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python ci/cammalleri_standard_audit.py ${{ matrix.theory }} ${{ matrix.grid }} ${{ matrix.grid }} ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: square-${{ matrix.theory }}-${{ matrix.grid }}-${{ matrix.group }}
+          path: cammalleri_standard_audit/
+          if-no-files-found: warn
