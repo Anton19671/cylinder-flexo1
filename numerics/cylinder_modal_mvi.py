@@ -583,7 +583,7 @@ class _SeparatedModalProblem:
         return projected
 
     def halfstep(self, x, y, axis, previous, *, current_q=None, on_stage=None,
-                 track_mode=False):
+                 track_mode=False, first_y_harmonic=None):
         """Stationarity of the modal functional on frozen-partner variations."""
         bm, be = self.projected_bases(x, y, axis)
         # Preserve a valid previous separated direction when numerical
@@ -767,7 +767,30 @@ class _SeparatedModalProblem:
                     stop += 1
                 groups.append((float(weights[j:stop] @ weights[j:stop]), j, stop))
                 j = stop
-            overlap, first, stop = max(groups, key=lambda group: group[0])
+            if first_y_harmonic is not None:
+                # Select only an eigenvector of the full Y pencil, never
+                # restrict the space or perform an auxiliary X solve.
+                fraction = np.empty(len(eigenvalues))
+                for begin in range(0, len(eigenvalues), 32):
+                    end = min(begin+32, len(eigenvalues))
+                    nodal = bm @ (z @ eigvec[:, begin:end])
+                    fields = nodal.reshape(*self.shape, -1)
+                    spectrum = np.abs(np.fft.rfft(fields, axis=2))**2
+                    energy = np.sum(spectrum, axis=(0, 1))
+                    fraction[begin:end] = (energy[int(first_y_harmonic)] /
+                        np.maximum(energy.sum(axis=0), 1.e-300))
+                valid = [g for g in groups if np.max(fraction[g[1]:g[2]]) >= 1.-1.e-8 and eigenvalues[g[1]] > 0.]
+                if not valid:
+                    raise ValueError('MODAL_MVI_FIRST_Y_TARGET_NOT_FOUND')
+                _, first, stop = min(valid,key=lambda g:g[1])
+                selected_index = first + int(np.argmax(fraction[first:stop]))
+                # Reference for the original residual refinement: the
+                # actual selected Ritz vector, not the initial unit field.
+                reduced = eigvec[:,selected_index].copy()
+                weights = eigvec.T @ (mz @ reduced)
+                overlap = float(weights[first:stop] @ weights[first:stop])
+            else:
+                overlap, first, stop = max(groups, key=lambda group: group[0])
             old_mass = float(reduced @ mz @ reduced)
             if (not np.isfinite(overlap) or not np.isfinite(old_mass)
                     or old_mass <= 0. or overlap <= 0.5 * old_mass):
@@ -779,6 +802,51 @@ class _SeparatedModalProblem:
             relative_residual = np.linalg.norm(residual) / max(
                 np.linalg.norm(kz @ selected) +
                 abs(value) * np.linalg.norm(mz @ selected), 1.e-30)
+            # Refine only a rejected Ritz eigenvector in the original
+            # constrained projected pencil. Preserve the tracked cluster and
+            # its mass overlap; never relax the residual acceptance threshold.
+            if (np.isfinite(relative_residual) and relative_residual > 5.e-9
+                    and np.isfinite(value) and value > 0.):
+                gaps = []
+                if first:
+                    gaps.append(float(value - eigenvalues[first-1]))
+                if stop < len(eigenvalues):
+                    gaps.append(float(eigenvalues[stop] - value))
+                # LAPACK eigenvalues of a numerically unresolved doublet can
+                # bracket the more accurate Rayleigh quotient in the wrong
+                # order. A nonpositive/tiny adjacent gap is not a physical
+                # gap certificate. Use the existing Rayleigh acceptance band
+                # to exclude such unreliable gaps from the shift selection.
+                # The candidate must still satisfy the same overlap, Rayleigh
+                # drift and ORIGINAL projected residual checks below.
+                if gaps and min(gaps) <= 1.e-8 * max(1., abs(value)):
+                    distances = np.abs(eigenvalues - value)
+                    reliable = distances[distances > 1.e-8 * max(1., abs(value))]
+                    gaps = [float(np.min(reliable))] if reliable.size else []
+                if not gaps or min(gaps) > 0.:
+                    shift = min([1.e-4 * value] + [0.1*g for g in gaps])
+                    trial = selected.copy()
+                    original_value = value
+                    for _ in range(3):
+                        try:
+                            v = solve(kz - (original_value-shift)*mz,
+                                      mz @ trial, assume_a="sym", check_finite=True)
+                        except (ValueError, np.linalg.LinAlgError):
+                            break
+                        norm2 = float(v @ mz @ v)
+                        if not np.isfinite(norm2) or norm2 <= 0.:
+                            break
+                        trial = v / np.sqrt(norm2)
+                        trial_value = _modal_ritz_value(kz, mz, trial)
+                        trial_residual = np.linalg.norm(kz @ trial - trial_value*(mz @ trial)) / max(
+                            np.linalg.norm(kz @ trial) + abs(trial_value)*np.linalg.norm(mz @ trial), 1.e-30)
+                        trial_overlap = float((trial @ mz @ reduced)**2)
+                        if (np.isfinite(trial_residual) and trial_residual < relative_residual
+                                and trial_overlap > 0.5*old_mass
+                                and abs(trial_value-original_value) <= 1.e-8*max(1.,abs(original_value))):
+                            selected, value, relative_residual = trial, trial_value, trial_residual
+                        if relative_residual <= 5.e-9:
+                            break
             if (not np.isfinite(relative_residual) or relative_residual > 5.e-9
                     or not np.isfinite(value) or value <= 0.):
                 raise ValueError("MODAL_MVI_TARGET_PROJECTED_EIGENPAIR_FAILED")
@@ -1020,6 +1088,48 @@ class _SeparatedModalProblem:
         else:
             p = None
         x, y = self.fit(x, y, "X", q, p)
+        q, p = self.represented_state(x, y)
+        return x, y, q, p
+
+    def classical_target_start(self, harmonic, phase):
+        """Simple admissible axial factors; no initial spectral solve.
+
+        Use even Legendre profiles (starting with one) for transverse
+        components and odd profiles (starting with 2*x/L-1) for axial
+        components. Project onto essential traces and orthogonalize the
+        independent rank directions. Only the first separated product is
+        active initially; all configured directions enter the first Y solve.
+        This seed is for the supported mechanical targeted shell cases.
+        """
+        x = np.zeros((self.n_components, self.rank, self.nx))
+        y = np.zeros((self.n_components, self.rank, self.ns))
+        t = np.linspace(-1., 1., self.nx)
+        fixed = self.fixed_mask.reshape(self.shape)
+        if not np.all(fixed == fixed[:, :, :1]):
+            raise ValueError("MODAL_MVI_TARGET_NONUNIFORM_TRACES")
+        angle = 2. * np.pi * np.arange(self.ns) / self.ns
+        first = np.cos(harmonic*angle) if phase == "cos" else np.sin(harmonic*angle)
+        second = np.sin(harmonic*angle) if phase == "cos" else np.cos(harmonic*angle)
+        quads = _circumferential_seed_components(self.f)
+        theory = str(self.f.theory).upper()
+        axial = ((0, 3) if theory in ("FSDT", "REDDY") else
+                 (0,) if theory == "KL" else tuple(range(self.shape[0]//3)))
+        for c in range(self.n_components):
+            degrees = np.arange(self.rank)*2 + int(c in axial)
+            v = np.polynomial.legendre.legvander(t, int(degrees[-1]))[:, degrees]
+            v[fixed[c, :, 0], :] = 0.
+            if self.axial_trace_bases is not None:
+                b = self.axial_trace_bases[c]
+                v = b @ (b.T @ v)
+            if np.linalg.matrix_rank(v) != self.rank:
+                raise ValueError("MODAL_MVI_TARGET_UNIT_SEED_RANK")
+            x[c] = np.linalg.qr(v, mode="reduced")[0].T
+            y[c, 0] = second if c in quads else first
+        q, p = self.represented_state(x, y)
+        norm = np.sqrt(float(q @ self.mass(q)))
+        if not np.isfinite(norm) or norm <= 1.e-14:
+            raise ValueError("MODAL_MVI_TARGET_DEGENERATE_UNIT_SEED")
+        y /= norm
         q, p = self.represented_state(x, y)
         return x, y, q, p
 
@@ -1275,7 +1385,10 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
 
     def solve_candidate(mode, seed):
         last_xy_spaces = {"Y": None, "X": None}
-        if seed["kind"] == "quadrature_previous":
+        if target_harmonic is not None:
+            x, y, initial_q, initial_p = operator.classical_target_start(
+                target_harmonic, seed.get("phase", "cos"))
+        elif seed["kind"] == "quadrature_previous":
             x, y, initial_q, initial_p = (
                 operator.admissible_quadrature_seed(
                     qmodes[-1], pmodes[-1], qmodes[:-1]))
@@ -1313,14 +1426,8 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
                 circumferential_harmonic_energy_fraction=fraction,
                 max_previous_mass_overlap=(max(overlaps) if overlaps else 0.))
 
-        # A pure Fourier seed is admissible but its random axial factor is
-        # not yet characteristic of that harmonic.  Starting directly with
-        # an unrestricted Y minimization lets it change n before the
-        # corresponding X factor is found.  Perform one exact X-frozen
-        # variational halfstep first; it stays in the seed's Y harmonic
-        # space, uses the same K/M/traces and the same mass deflation, and is
-        # only initialization.  The classical modal iteration below remains
-        # Y -> X on every completed sweep.
+        # The first variational eigenproblem is Y; no conditioning X
+        # eigenproblem is performed before the classical Y/X sweeps.
         # Compute the physical energy once per unchanged physical field.
         # All following stationary checks still use independent physical
         # Rayleigh evaluations of each NEW Y/X field.
@@ -1328,56 +1435,6 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
         report_candidate_state("MVI_CANDIDATE_INITIAL_STATE",
                                initial_q, initial_p,
                                physical_lambda=physical_value)
-        seed_n, seed_fraction = harmonic_state(initial_q)
-        if (seed["kind"] in ("harmonic_partner", "quadrature_previous")
-                and seed_n > 0 and seed_fraction >= 1. - 1.e-8):
-            x, y = normalize_modal_partner(x, y, "X", getattr(operator, "fixed_mask", None))
-            old_value = physical_value
-
-            def initial_x_trace(stage, column, total):
-                if stage == "SUBSPACE_DIMENSIONS":
-                    last_xy_spaces["X_INITIAL"] = {
-                        "mechanical_directions": int(column),
-                        "electric_directions": int(total)}
-                if detail_callback is not None:
-                    detail_callback(
-                        stage="MVI_INITIAL_X_" + stage, mode=mode+1,
-                        n_modes=requested, rank=rank, attempt=attempt,
-                        seed=seed, sweep=0, axis="X",
-                        column=column, total_columns=total)
-
-            # For ranks 3..8, QR partner completion adds angular vectors
-            # outside the original seed's sine/cosine pair. The physical
-            # initial state was correctly projected onto one Fourier sector,
-            # but the unrestricted X trial space would immediately mix those
-            # other sectors back in. Restrict ONLY this initial conditioning
-            # halfstep to the harmonic actually present in the seed. After
-            # factor recovery, restore the unrestricted rank-r Y/X method;
-            # this is not a spectrum-by-Fourier-sector solver.
-            initialize_in_sector = (
-                operator.rank > 2 and operator.ne == 0 and
-                getattr(operator, "circumferential_harmonic", None) is None)
-            if initialize_in_sector:
-                operator.circumferential_harmonic = seed_n
-            try:
-                q, p, projected_value, old_projected = operator.halfstep(
-                    x, y, "X", qmodes, current_q=initial_q,
-                    on_stage=initial_x_trace)
-                if old_projected is None:
-                    raise ValueError("MODAL MVI: missing initial X projected state")
-                physical_value = operator.eigenvalue(q, p)
-                _modal_variational_step_precision(
-                    old_projected, projected_value, old_value,
-                    physical_value)
-                x, y = operator.fit(x, y, "X", q, p)
-                q, p = operator.represented_state(x, y)
-                physical_value = operator.eigenvalue(q, p)
-            finally:
-                if initialize_in_sector:
-                    del operator.circumferential_harmonic
-            initial_q, initial_p = q, p
-            report_candidate_state("MVI_CANDIDATE_INITIAL_X_DONE", q, p,
-                                   axis="X", physical_lambda=physical_value)
         last_q = initial_q.copy()
         last_p = None if initial_p is None else initial_p.copy()
         last_lambda = physical_value
@@ -1416,7 +1473,7 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
                 old_value = physical_value
                 q, p, projected_value, old_projected = operator.halfstep(
                     x, y, axis, qmodes, current_q=half_q, on_stage=trace,
-                    **({"track_mode": True} if target_harmonic is not None else {}))
+                    **({"track_mode": True, "first_y_harmonic": target_harmonic if sweep==1 and axis=="Y" else None} if target_harmonic is not None else {}))
                 value_half = operator.eigenvalue(q, p)
                 # The projected minimum cannot exceed the old shape's
                 # Rayleigh quotient on the SAME frozen-partner K and M.
@@ -1499,8 +1556,19 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
                         None if p is None else float(electric_change)))
             if (relative <= eigen_tolerance and change <= mode_tolerance
                     and electric_change <= mode_tolerance):
-                converged = True
-                break
+                ready = True
+                if target_harmonic is not None:
+                    try:
+                        verify_target(q, value)
+                    except ValueError as exc:
+                        if not str(exc).startswith('MODAL_MVI_TARGET_FULL_EIGENPAIR_FAILED'):
+                            raise
+                        ready = False
+                        if detail_callback is not None:
+                            detail_callback(stage='MVI_FULL_RESIDUAL_CONTINUE', sweep=sweep, reason=str(exc))
+                if ready:
+                    converged = True
+                    break
             last_lambda, last_q = value, q.copy()
             last_p = None if p is None else p.copy()
         if not converged:
@@ -1528,14 +1596,11 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
             plan = _modal_seed_plan(operator, mode, requested)
         else:
             # Independent physical trial partners only, never an FDM field.
-            # The existing X-conditioning step initializes the lowest
-            # candidate in the requested seed family; all actual sweeps
-            # remain unrestricted.
+            # Select the target from the unrestricted first Y Ritz space;
+            # subsequent Y/X steps use mass-overlap tracking.
             plan = [{"kind": "harmonic_partner", "n": target_harmonic,
                      "phase": phase, "index": 8101+17*target_harmonic+7*i,
-                     "component_phase": (
-                         "circumferential_quadrature" if rank == 1
-                         else "uniform")}
+                     "component_phase": "circumferential_quadrature"}
                     for i, phase in enumerate(("cos", "sin"))]
         # Missing members of an angularly degenerate pair are difficult to
         # reach with random factors. A quarter-phase rotation of the last
@@ -1637,7 +1702,7 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
         "mvi_multistart_audit": [multistart_audit[i] for i in order],
         "mvi_seed_strategy": (
             "bounded_random_plus_unrestricted_partner_starts" if target_harmonic is None
-            else "target_seed_then_unrestricted_mass_overlap_tracking"),
+            else "classical_simple_profiles_Y_first_then_mass_overlap_tracking"),
         **({} if target_harmonic is None else {
             "mvi_target_harmonic": target_harmonic,
             "mvi_target_full_eigenpair_residual": verify_target(qmodes[0], eigs[0]),

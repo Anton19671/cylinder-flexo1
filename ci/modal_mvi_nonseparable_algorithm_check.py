@@ -59,6 +59,7 @@ def operator_for_rank(rank, target):
     op.shape=(1,NX,NS)
     op.scales=np.ones(op.nm)
     op.large_harmonic=False
+    op.axial_trace_bases=None
     op._previous_mass_cache={}
     op.cm=np.zeros((2*NS,op.nm))
     for j in range(NS):
