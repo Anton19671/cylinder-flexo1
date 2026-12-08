@@ -1,0 +1,38 @@
+name: Cammalleri standard seven theories
+on:
+  push:
+    branches:
+      - benchmark/cammalleri-standard-20261208
+    paths:
+      - .github/workflows/cammalleri-standard.yml
+permissions:
+  contents: read
+jobs:
+  solve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        theory: [KL, FSDT, REDDY, CUF_TE1, CUF_TE2, CUF_TE3, CUF_TE4]
+        case: [{"nx":13,"ns":21,"group":"FDM"},{"nx":13,"ns":21,"group":"MVI_LOW"},{"nx":13,"ns":21,"group":"MVI_HIGH"},{"nx":21,"ns":31,"group":"FDM"},{"nx":21,"ns":31,"group":"MVI_LOW"},{"nx":21,"ns":31,"group":"MVI_HIGH"},{"nx":33,"ns":31,"group":"FDM"},{"nx":33,"ns":31,"group":"MVI_LOW"},{"nx":33,"ns":31,"group":"MVI_HIGH"},{"nx":49,"ns":31,"group":"FDM"},{"nx":65,"ns":31,"group":"FDM"},{"nx":81,"ns":31,"group":"FDM"},{"nx":121,"ns":31,"group":"FDM"}]
+    env:
+      PYTHONPATH: .
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Run existing production solver
+        run: python ci/cammalleri_standard_audit.py ${{ matrix.theory }} ${{ matrix.case.nx }} ${{ matrix.case.ns }} ${{ matrix.case.group }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cammalleri-${{ matrix.theory }}-${{ matrix.case.nx }}x${{ matrix.case.ns }}-${{ matrix.case.group }}
+          path: cammalleri_standard_audit/
+          if-no-files-found: warn
