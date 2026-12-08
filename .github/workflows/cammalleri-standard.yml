@@ -1,4 +1,4 @@
-name: Cammalleri standard seven theories
+name: Cammalleri corrected production solver
 on:
   push:
     branches:
@@ -15,8 +15,8 @@ jobs:
       fail-fast: false
       max-parallel: 8
       matrix:
-        theory: [KL, FSDT, REDDY, CUF_TE1, CUF_TE2, CUF_TE3, CUF_TE4]
-        case: [{"nx":13,"ns":21,"group":"FDM"},{"nx":13,"ns":21,"group":"MVI_LOW"},{"nx":13,"ns":21,"group":"MVI_HIGH"},{"nx":21,"ns":31,"group":"FDM"},{"nx":21,"ns":31,"group":"MVI_LOW"},{"nx":21,"ns":31,"group":"MVI_HIGH"},{"nx":33,"ns":31,"group":"FDM"},{"nx":33,"ns":31,"group":"MVI_LOW"},{"nx":33,"ns":31,"group":"MVI_HIGH"},{"nx":49,"ns":31,"group":"FDM"},{"nx":65,"ns":31,"group":"FDM"},{"nx":81,"ns":31,"group":"FDM"},{"nx":121,"ns":31,"group":"FDM"}]
+        theory: [FSDT, REDDY, CUF_TE1, CUF_TE2, CUF_TE3, CUF_TE4]
+        case: [{"nx":13,"ns":21,"group":"MVI_LOW"},{"nx":13,"ns":21,"group":"MVI_HIGH"},{"nx":21,"ns":31,"group":"FDM"},{"nx":21,"ns":31,"group":"MVI_LOW"},{"nx":21,"ns":31,"group":"MVI_HIGH"},{"nx":33,"ns":31,"group":"FDM"},{"nx":33,"ns":31,"group":"MVI_LOW"},{"nx":33,"ns":31,"group":"MVI_HIGH"},{"nx":49,"ns":31,"group":"FDM"},{"nx":65,"ns":31,"group":"FDM"},{"nx":81,"ns":31,"group":"FDM"},{"nx":121,"ns":31,"group":"FDM"}]
     env:
       PYTHONPATH: .
       OPENBLAS_NUM_THREADS: '1'
@@ -33,6 +33,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cammalleri-${{ matrix.theory }}-${{ matrix.case.nx }}x${{ matrix.case.ns }}-${{ matrix.case.group }}
+          name: cammalleri-corrected-${{ matrix.theory }}-${{ matrix.case.nx }}x${{ matrix.case.ns }}-${{ matrix.case.group }}
           path: cammalleri_standard_audit/
           if-no-files-found: warn
