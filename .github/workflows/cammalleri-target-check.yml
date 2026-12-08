@@ -1,0 +1,41 @@
+name: Cammalleri targeted MVI verification
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/cammalleri-target-check.yml
+      - ci/cammalleri_target_check.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {theory: KL, grid: 21, rank: 1}
+          - {theory: KL, grid: 33, rank: 4}
+          - {theory: KL, grid: 33, rank: 8}
+          - {theory: FSDT, grid: 21, rank: 1}
+    env:
+      PYTHONPATH: .
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python ci/cammalleri_target_check.py ${{ matrix.theory }} ${{ matrix.grid }} ${{ matrix.rank }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: target-${{ matrix.theory }}-${{ matrix.grid }}-MVI${{ matrix.rank }}
+          path: cammalleri_target_check/
+          if-no-files-found: warn
