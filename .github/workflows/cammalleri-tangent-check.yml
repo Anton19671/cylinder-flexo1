@@ -1,0 +1,37 @@
+name: Cammalleri linear tangent verification
+on:
+  push:
+    branches:
+      - benchmark/cammalleri-standard-20261208
+    paths:
+      - .github/workflows/cammalleri-tangent-check.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        theory: [FSDT, REDDY, CUF_TE1, CUF_TE2, CUF_TE3, CUF_TE4]
+    env:
+      PYTHONPATH: .
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Verify unchanged production FDM dispatch and eigenpair certificate
+        run: python ci/cammalleri_standard_audit.py ${{ matrix.theory }} 13 21 FDM
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tangent-check-${{ matrix.theory }}-13x21-FDM
+          path: cammalleri_standard_audit/
+          if-no-files-found: warn
