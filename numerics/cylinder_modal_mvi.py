@@ -583,7 +583,7 @@ class _SeparatedModalProblem:
         return projected
 
     def halfstep(self, x, y, axis, previous, *, current_q=None, on_stage=None,
-                 track_mode=False, first_y_harmonic=None):
+                 track_mode=False, first_y_harmonic=None, align_harmonic_cluster=False):
         """Stationarity of the modal functional on frozen-partner variations."""
         bm, be = self.projected_bases(x, y, axis)
         # Preserve a valid previous separated direction when numerical
@@ -752,11 +752,12 @@ class _SeparatedModalProblem:
             # by its physical mass overlap with the previous iterate.
             # The frozen-partner spaces and K/M are exactly the ordinary
             # unrestricted MVI spaces, not a Fourier-constrained solve.
-            if reduced is None:
+            if reduced is None and first_y_harmonic is None:
                 raise ValueError("MODAL_MVI_TARGET_REQUIRES_PREVIOUS_FIELD")
             eigenvalues, eigvec = eigh(
                 kz, mz, driver="gvd", check_finite=True)
-            weights = eigvec.T @ (mz @ reduced)
+            weights = (eigvec.T @ (mz @ reduced) if reduced is not None
+                       else np.zeros(len(eigenvalues)))
             groups = []
             j = 0
             while j < len(eigenvalues):
@@ -768,8 +769,8 @@ class _SeparatedModalProblem:
                 groups.append((float(weights[j:stop] @ weights[j:stop]), j, stop))
                 j = stop
             if first_y_harmonic is not None:
-                # Select only an eigenvector of the full Y pencil, never
-                # restrict the space or perform an auxiliary X solve.
+                # Select a family in the full frozen-partner pencil;
+                # never restrict the trial space or perform an auxiliary solve.
                 fraction = np.empty(len(eigenvalues))
                 for begin in range(0, len(eigenvalues), 32):
                     end = min(begin+32, len(eigenvalues))
@@ -786,9 +787,19 @@ class _SeparatedModalProblem:
                 selected_index = first + int(np.argmax(fraction[first:stop]))
                 # Reference for the original residual refinement: the
                 # actual selected Ritz vector, not the initial unit field.
-                reduced = eigvec[:,selected_index].copy()
-                weights = eigvec.T @ (mz @ reduced)
+                # Preserve the phase of a repeated Ritz pair when the old
+                # iterate already overlaps that eigenspace. Otherwise start
+                # from a computed Ritz vector, not an external mode.
                 overlap = float(weights[first:stop] @ weights[first:stop])
+                if (not align_harmonic_cluster or reduced is None
+                        or overlap <= 1.e-12*float(reduced @ mz @ reduced)):
+                    reduced = eigvec[:,selected_index].copy()
+                    weights = eigvec.T @ (mz @ reduced)
+                    overlap = float(weights[first:stop] @ weights[first:stop])
+                else:
+                    reduced = eigvec[:,first:stop] @ (weights[first:stop]/np.sqrt(overlap))
+                    weights = eigvec.T @ (mz @ reduced)
+                    overlap = float(weights[first:stop] @ weights[first:stop])
             else:
                 overlap, first, stop = max(groups, key=lambda group: group[0])
             old_mass = float(reduced @ mz @ reduced)
@@ -1091,7 +1102,7 @@ class _SeparatedModalProblem:
         q, p = self.represented_state(x, y)
         return x, y, q, p
 
-    def classical_target_start(self, harmonic, phase):
+    def classical_target_start(self, harmonic, phase, *, parity=None):
         """Simple admissible axial factors; no initial spectral solve.
 
         Use even Legendre profiles (starting with one) for transverse
@@ -1104,7 +1115,16 @@ class _SeparatedModalProblem:
         x = np.zeros((self.n_components, self.rank, self.nx))
         y = np.zeros((self.n_components, self.rank, self.ns))
         t = np.linspace(-1., 1., self.nx)
-        fixed = self.fixed_mask.reshape(self.shape)
+        bases = self.axial_trace_bases
+        if not self.large_harmonic:
+            if not hasattr(self, '_classical_axial_traces'):
+                from cylinder_modal_axial_traces import uniform_axial_mechanical_traces
+                self._classical_axial_traces = uniform_axial_mechanical_traces(
+                    self.prepared.problem, self.q0)[:2]
+            bases, fixed = self._classical_axial_traces
+            fixed = fixed.reshape(self.shape)
+        else:
+            fixed = self.fixed_mask.reshape(self.shape)
         if not np.all(fixed == fixed[:, :, :1]):
             raise ValueError("MODAL_MVI_TARGET_NONUNIFORM_TRACES")
         angle = 2. * np.pi * np.arange(self.ns) / self.ns
@@ -1115,15 +1135,40 @@ class _SeparatedModalProblem:
         axial = ((0, 3) if theory in ("FSDT", "REDDY") else
                  (0,) if theory == "KL" else tuple(range(self.shape[0]//3)))
         for c in range(self.n_components):
-            degrees = np.arange(self.rank)*2 + int(c in axial)
-            v = np.polynomial.legendre.legvander(t, int(degrees[-1]))[:, degrees]
+            if parity is None:
+                # Preserve the already validated single-target initialization.
+                degrees = np.arange(self.rank)*2 + int(c in axial)
+                v = np.polynomial.legendre.legvander(t, int(degrees[-1]))[:, degrees]
+                v[fixed[c, :, 0], :] = 0.
+                if bases is not None:
+                    b = bases[c]
+                    v = b @ (b.T @ v)
+                if np.linalg.matrix_rank(v) != self.rank:
+                    raise ValueError("MODAL_MVI_TARGET_UNIT_SEED_RANK")
+                x[c] = np.linalg.qr(v, mode="reduced")[0].T
+                y[c, 0] = second if c in quads else first
+                continue
+            degrees = list(range(int(c in axial)^parity, self.nx, 2))
+            degrees += list(range(1-(int(c in axial)^parity), self.nx, 2))
+            v = np.polynomial.legendre.legvander(t, self.nx-1)[:, degrees]
             v[fixed[c, :, 0], :] = 0.
-            if self.axial_trace_bases is not None:
-                b = self.axial_trace_bases[c]
+            if bases is not None:
+                b = bases[c]
                 v = b @ (b.T @ v)
-            if np.linalg.matrix_rank(v) != self.rank:
+            columns = []
+            for col in v.T:
+                w = col.copy()
+                for _ in range(2):
+                    for prev in columns:
+                        w -= prev * float(prev @ w)
+                norm = np.linalg.norm(w)
+                if norm > 1.e-10 * max(1., np.linalg.norm(col)):
+                    columns.append(w/norm)
+                if len(columns) == self.rank:
+                    break
+            if len(columns) != self.rank:
                 raise ValueError("MODAL_MVI_TARGET_UNIT_SEED_RANK")
-            x[c] = np.linalg.qr(v, mode="reduced")[0].T
+            x[c] = np.stack(columns)
             y[c, 0] = second if c in quads else first
         q, p = self.represented_state(x, y)
         norm = np.sqrt(float(q @ self.mass(q)))
@@ -1352,17 +1397,19 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
                 operator.fixed_mask.reshape(operator.shape)[:, :, :1])):
             raise ValueError("MODAL_MVI_TARGET_NONUNIFORM_TRACES")
 
-    def verify_target(q, value):
+    def verify_target(q, value, harmonic=target_harmonic):
         # Independent check of the actual physical nodal K/M actions on
         # the complete admissible space. Essential reactions are excluded.
         field = np.asarray(q, float).reshape(operator.shape)
-        if _pure_harmonic_fraction(field, target_harmonic) < 1.-1.e-8:
+        if _pure_harmonic_fraction(field, harmonic) < 1.-1.e-8:
             raise ValueError("MODAL_MVI_TARGET_WRONG_HARMONIC")
-        if operator.axial_trace_bases is not None:
+        bases = (operator.axial_trace_bases if operator.large_harmonic else
+                 operator._classical_axial_traces[0])
+        if bases is not None:
             def project(vector):
                 shaped = vector.reshape(operator.shape)
                 return np.stack([basis @ (basis.T @ shaped[i])
-                    for i, basis in enumerate(operator.axial_trace_bases)]).ravel()
+                    for i, basis in enumerate(bases)]).ravel()
             bc = float(np.max(np.abs(operator.cm @ q), initial=0.))
         else:
             def project(vector):
@@ -1376,7 +1423,7 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
         if (not np.isfinite(quality) or quality > 1.e-6
                 or bc > 1.e-10 * max(1., float(np.linalg.norm(q)))):
             raise ValueError("MODAL_MVI_TARGET_FULL_EIGENPAIR_FAILED: "
-                             f"n={target_harmonic}, residual={quality:.6e}, bc={bc:.6e}")
+                             f"n={harmonic}, residual={quality:.6e}, bc={bc:.6e}")
         return quality
 
     qmodes, pmodes, eigs, cycles = [], [], [], []
@@ -1385,9 +1432,13 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
 
     def solve_candidate(mode, seed):
         last_xy_spaces = {"Y": None, "X": None}
+        harmonic_candidate = seed.get("n") if seed["kind"] == "classical_harmonic" else None
         if target_harmonic is not None:
             x, y, initial_q, initial_p = operator.classical_target_start(
                 target_harmonic, seed.get("phase", "cos"))
+        elif harmonic_candidate is not None:
+            x, y, initial_q, initial_p = operator.classical_target_start(
+                harmonic_candidate, seed.get("phase", "cos"), parity=seed["parity"])
         elif seed["kind"] == "quadrature_previous":
             x, y, initial_q, initial_p = (
                 operator.admissible_quadrature_seed(
@@ -1471,17 +1522,29 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
                 # half_q/half_p is precisely the last evaluated field:
                 # no mutation occurs between the Y and X halfsteps.
                 old_value = physical_value
+                first_classical_y = harmonic_candidate is not None and sweep == 1 and axis == "Y"
+                selected_harmonic = target_harmonic if target_harmonic is not None else harmonic_candidate
                 q, p, projected_value, old_projected = operator.halfstep(
-                    x, y, axis, qmodes, current_q=half_q, on_stage=trace,
-                    **({"track_mode": True, "first_y_harmonic": target_harmonic if sweep==1 and axis=="Y" else None} if target_harmonic is not None else {}))
+                    x, y, axis, qmodes, current_q=None if first_classical_y else half_q, on_stage=trace,
+                    **({"track_mode": True,
+                        "first_y_harmonic": (selected_harmonic if harmonic_candidate is not None or
+                                              (sweep==1 and axis=="Y") else None),
+                        **({"align_harmonic_cluster": True} if harmonic_candidate is not None else {})}
+                       if selected_harmonic is not None else {}))
                 value_half = operator.eigenvalue(q, p)
                 # The projected minimum cannot exceed the old shape's
                 # Rayleigh quotient on the SAME frozen-partner K and M.
                 # Compare those values, not two separately finite-differenced
                 # full-field evaluations of the nonlinear shell residual.
-                if old_projected is None:
+                if old_projected is None and not first_classical_y:
                     raise ValueError("MODAL MVI: missing projected old state")
-                if target_harmonic is None:
+                if first_classical_y:
+                    numerical_stationarity = False
+                    observed_mismatch = abs(value_half-projected_value)
+                    if (not np.isfinite(observed_mismatch) or
+                            observed_mismatch > 1.e-6*max(1.,abs(value_half))):
+                        raise ValueError("MODAL_MVI_TARGET_ENERGY_MISMATCH")
+                elif selected_harmonic is None:
                     numerical_stationarity, observed_mismatch = (
                         _modal_variational_step_precision(
                             old_projected, projected_value, old_value, value_half))
@@ -1508,11 +1571,11 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
                 if detail_callback is not None:
                     detail_callback(stage="MVI_VARIATIONAL_CHECK",mode=mode+1,
                         n_modes=requested,rank=rank,sweep=sweep,axis=axis,
-                        projected_lambda_old=float(old_projected),
+                        projected_lambda_old=None if old_projected is None else float(old_projected),
                         projected_lambda_new=float(projected_value),
                         field_lambda_old=float(old_value),
                         field_lambda_new=float(value_half),
-                        tangent_difference_old=float(old_value-old_projected),
+                        tangent_difference_old=None if old_projected is None else float(old_value-old_projected),
                         tangent_difference_new=float(value_half-projected_value))
                 x, y = operator.fit(x, y, axis, q, p)
                 q, p = operator.represented_state(x, y)
@@ -1557,9 +1620,9 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
             if (relative <= eigen_tolerance and change <= mode_tolerance
                     and electric_change <= mode_tolerance):
                 ready = True
-                if target_harmonic is not None:
+                if selected_harmonic is not None:
                     try:
-                        verify_target(q, value)
+                        verify_target(q, value, selected_harmonic)
                     except ValueError as exc:
                         if not str(exc).startswith('MODAL_MVI_TARGET_FULL_EIGENPAIR_FAILED'):
                             raise
@@ -1586,14 +1649,27 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
                 raise ValueError(
                     f"MODAL_MVI_MODE_NOT_ORTHOGONAL: mode={mode+1}, "
                     f"overlap={overlap:.5e}")
-        if target_harmonic is not None:
-            verify_target(q, value)
+        if selected_harmonic is not None:
+            verify_target(q, value, selected_harmonic)
         return (q.copy(), None if p is None else p.copy(),
                 float(value), int(sweep), last_xy_spaces)
 
     for mode in range(requested):
         if target_harmonic is None:
             plan = _modal_seed_plan(operator, mode, requested)
+            if (str(operator.f.theory).upper() in ("KL", "FSDT", "REDDY",
+                    "CUF_TE1", "CUF_TE2", "CUF_TE3", "CUF_TE4")
+                    and not operator.ne and operator.ns % 2 == 1
+                    and getattr(operator, "circumferential_harmonic", None) is None
+                    and getattr(operator.f, "geometry_model", None) == "LINEAR"
+                    and operator.f.material.ell_m == 0.
+                    and operator.f.material.mu1_c_per_m == 0.
+                    and operator.f.material.mu2_c_per_m == 0.
+                    and operator.f.material.kappa_f_per_m == 0.):
+                harmonics = sorted({seed["n"] for seed in plan if "n" in seed})
+                plan.extend({"kind":"classical_harmonic", "n":n, "phase":"cos", "parity":parity,
+                             "index":9000+2*n+parity}
+                            for n in harmonics for parity in (0,1))
         else:
             # Independent physical trial partners only, never an FDM field.
             # Select the target from the unrestricted first Y Ritz space;
@@ -1701,7 +1777,7 @@ def solve_modal_mvi(prepared, density, requested, *, progress_callback=None,
         "mvi_final_xy_trial_dimensions": [final_xy_spaces[i] for i in order],
         "mvi_multistart_audit": [multistart_audit[i] for i in order],
         "mvi_seed_strategy": (
-            "bounded_random_plus_unrestricted_partner_starts" if target_harmonic is None
+            "bounded_random_plus_classical_harmonic_YX_starts" if target_harmonic is None
             else "classical_simple_profiles_Y_first_then_mass_overlap_tracking"),
         **({} if target_harmonic is None else {
             "mvi_target_harmonic": target_harmonic,
