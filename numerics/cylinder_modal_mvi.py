@@ -1135,12 +1135,12 @@ def _modal_seed_plan(operator, mode, requested):
                                      (7 if phase == "sin" else 0)),
                         "n": n, "phase": phase,
                         "component_phase": "circumferential_quadrature"})
-    # Do not let a larger grid remove the low-rank starting partners
+    # Do not let a larger grid remove the starting partners of any rank
     # needed to explore a requested spectrum of ten or more modes.
     # Preserve the old bank. New partners only initialize the unrestricted
     # X/Y iterations; no FDM eigenvectors or Fourier constraints are used.
     # The finite bank does not constitute a spectrum completeness proof.
-    if count > 2500 and requested >= 10 and operator.rank <= 3:
+    if count > 2500 and requested >= 10:
         quadrature = (operator.rank == 1 and
                       bool(_circumferential_seed_components(operator.f)))
         component_phase = ("circumferential_quadrature" if quadrature
