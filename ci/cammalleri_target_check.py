@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Independent smoke test of opt-in targeted modal MVI, using production dispatch.
 
-The normal MVI global spectrum remains a separate test. FDM is run only
-after the MVI candidates have been saved; no FDM eigenfield or eigenvalue
-enters the MVI calculation.
+The normal MVI global spectrum remains a separate test. FDM is run or a
+previous verified FDM report is read only after the MVI candidates have
+been saved; no FDM eigenfield or eigenvalue enters the MVI calculation.
 """
 from __future__ import annotations
 import argparse
@@ -51,8 +51,10 @@ def case_for(theory, grid, rank=None, n=None):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("theory", choices=THEORIES)
-    parser.add_argument("grid", type=int, choices=(21, 33))
+    parser.add_argument("grid", type=int, choices=(21, 33, 41, 49, 59))
     parser.add_argument("rank", type=int, choices=range(1,9))
+    parser.add_argument("--reference-report", type=Path, default=None,
+                        help="Previously verified FDM GROUP_SUMMARY.json; read only after MVI")
     args = parser.parse_args()
     theory, grid, rank = args.theory, args.grid, args.rank
     OUT.mkdir(exist_ok=True)
@@ -105,9 +107,35 @@ def main():
         write(result_file, report)
         print("[CAMMALLERI-TARGET] "+json.dumps(row,allow_nan=False),flush=True)
 
-    # Reference computation is strictly downstream of the independent MVI.
+    # Reference retrieval/computation is strictly downstream of independent MVI.
     try:
-        fdm = solve_modal_case(case_for(theory,grid))
+        if args.reference_report is None:
+            fdm = solve_modal_case(case_for(theory,grid))
+            report["fdm_reference_checkout_sha"] = sha
+        else:
+            group = json.loads(args.reference_report.read_text(encoding="utf-8"))
+            if (group.get("theory")!=theory or group.get("grid")!=[grid,grid]
+                    or group.get("group")!="FDM" or len(group.get("runs",[]))!=1):
+                raise ValueError("FDM_SAVED_GROUP_IDENTITY_FAILED")
+            fdm = group["runs"][0]
+            reference_case_file = args.reference_report.parent / (
+                f"{theory}_{grid}x{grid}_FDM_CASE.json")
+            reference_case = json.loads(reference_case_file.read_text(encoding="utf-8"))
+            expected_case = case_for(theory,grid)
+            # Output paths are the only allowed CASE difference.
+            reference_case.pop("output_dir",None)
+            expected_case.pop("output_dir",None)
+            if reference_case!=expected_case:
+                raise ValueError("FDM_SAVED_CASE_MISMATCH")
+            if (fdm.get("status")!="COMPUTED"
+                    or fdm.get("checkout_sha")!=group.get("checkout_sha")
+                    or not fdm.get("global_spectrum_completeness_verified")
+                    or fdm.get("grid")!=[grid,grid]
+                    or fdm.get("expected_constitutive_law")!=fdm.get("constitutive_law")
+                    or fdm.get("rank") is not None
+                    or fdm.get("branch")!="MKR_FULL_SPACE"):
+                raise ValueError("FDM_SAVED_REPORT_NOT_VERIFIED")
+            report["fdm_reference_checkout_sha"] = fdm["checkout_sha"]
         if fdm["method"]!="FDM" or fdm["theory"]!=theory:
             raise ValueError("FDM_REFERENCE_IDENTITY_FAILED")
         references = {}
