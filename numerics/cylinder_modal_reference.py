@@ -110,7 +110,8 @@ def _modal_spec(case, *, base_dir=None):
     raw = case.get("modal", {})
     modal_fields = {"density_kg_m3", "n_modes", "eigen_tolerance",
                     "max_iterations", "axial_modes_per_harmonic",
-                    "mvi_spectrum_method", "mode_tolerance"}
+                    "mvi_spectrum_method", "mode_tolerance",
+                    "mvi_target_harmonic"}
     if not isinstance(raw, dict) or set(raw) - modal_fields:
         raise ValueError("MODAL accepts: " + ", ".join(sorted(modal_fields)))
     selection = raw.get("mvi_spectrum_method", "AUTO")
@@ -138,6 +139,16 @@ def _modal_spec(case, *, base_dir=None):
     n_modes = _integer(raw.get("n_modes"), "modal.n_modes", 1)
     if n_modes > 32:
         raise ValueError("MODAL supports at most 32 requested modes")
+    if "mvi_target_harmonic" in raw:
+        n = _integer(raw["mvi_target_harmonic"], "modal.mvi_target_harmonic", 1)
+        if (method != "MVI" or n_modes != 1 or geometry_model != "LINEAR"
+                or str(case.get("scale_model", "")).upper() != "MACRO"):
+            raise ValueError("MODAL_MVI_TARGET_REQUIRES_SINGLE_LINEAR_MACRO_MODE")
+        grid = case.get("mvi_grid") or {}
+        nx, ns = grid.get("nx"), grid.get("ns")
+        if (type(nx) is not int or type(ns) is not int or nx*ns <= 256
+                or ns % 2 != 1 or n > ns//2):
+            raise ValueError("MODAL_MVI_TARGET_INVALID_GRID_OR_HARMONIC")
     if "eigen_tolerance" in raw:
         tol = _real(raw["eigen_tolerance"], "modal.eigen_tolerance", True)
         if tol >= 1.:
@@ -395,7 +406,9 @@ def solve_modal_case(case, *, base_dir=None, progress_callback=None, detail_call
             detail_callback=detail_callback,
             eigen_tolerance=float(modal_options.get("eigen_tolerance", 1.e-7)),
             mode_tolerance=float(modal_options.get("mode_tolerance", 1.e-5)),
-            harmonic_scan=False)
+            harmonic_scan=False,
+            **({"target_harmonic": modal_options["mvi_target_harmonic"]}
+               if "mvi_target_harmonic" in modal_options else {}))
         if (not isinstance(result, dict) or result.get("method") != "MVI"
                 or result.get("rank") != prepared.mvi_settings.rank
                 or result.get("mvi_modal_algorithm") !=
@@ -610,6 +623,12 @@ def run_modal_case(case, case_path):
                 "MVI rank limits separable representation capacity; "
                 "pure Fourier shell modes may have rank one even at MVI-8.")}
            if "rank" in result else {}),
+        **({"mvi_target_harmonic": result["mvi_target_harmonic"],
+            "mvi_target_full_eigenpair_residual": result["mvi_target_full_eigenpair_residual"],
+            "mvi_target_lowest_family_verified": result["mvi_target_lowest_family_verified"],
+            "modal_spectrum_selection": result["modal_spectrum_selection"],
+            "mvi_seed_strategy": result["mvi_seed_strategy"]}
+           if "mvi_target_harmonic" in result else {}),
         "scale_model": case["scale_model"], "material_model": "HOOKE",
         "constitutive_law": result["constitutive_law"],
         "shell_formulation": result.get("shell_formulation","UNSPECIFIED"),
